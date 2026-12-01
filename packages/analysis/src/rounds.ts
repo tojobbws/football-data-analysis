@@ -12,6 +12,8 @@ export type Stage =
   | 'LEAGUE_PHASE'
   | 'GROUP'
   | 'KNOCKOUT_PLAYOFF'
+  | 'ROUND_OF_128'
+  | 'ROUND_OF_64'
   | 'ROUND_OF_32'
   | 'ROUND_OF_16'
   | 'QUARTER_FINAL'
@@ -40,6 +42,8 @@ export function parseRound(round: string | null | undefined): ParsedRound {
     is(/^preliminary round/, 'PRELIMINARY') ??
     is(/^knockout round play-?offs?/, 'KNOCKOUT_PLAYOFF') ??
     is(/^play-?offs?( round)?(\s|$|\/)/, 'PLAYOFF') ??
+    is(/^round of 128/, 'ROUND_OF_128') ??
+    is(/^round of 64/, 'ROUND_OF_64') ??
     is(/^round of 32/, 'ROUND_OF_32') ??
     is(/^round of 16|^8th finals/, 'ROUND_OF_16') ??
     is(/^quarter-?finals?/, 'QUARTER_FINAL') ??
@@ -72,6 +76,10 @@ export function stageLabelTh(round: string | null | undefined): string {
       return `รอบแบ่งกลุ่ม${n}`;
     case 'KNOCKOUT_PLAYOFF':
       return 'รอบเพลย์ออฟน็อกเอาต์';
+    case 'ROUND_OF_128':
+      return 'รอบ 128 ทีม';
+    case 'ROUND_OF_64':
+      return 'รอบ 64 ทีม';
     case 'ROUND_OF_32':
       return 'รอบ 32 ทีม';
     case 'ROUND_OF_16':

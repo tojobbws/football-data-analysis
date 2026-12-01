@@ -90,6 +90,13 @@ export const CROSS_LEAGUE_CUPS: Readonly<Record<number, readonly number[]>> = {
 };
 
 /**
+ * Competitions whose two-legged ties get a qualification probability on the match page (model:qualification). The
+ * domestic cups have rules (competition_rules, migration 0067) so the Hybrid AI knows the legs, the venue and how a tie
+ * ends, but a probability for them is not shown (ADR 0027): UEFA club cups only.
+ */
+export const QUALIFICATION_LEAGUES: readonly number[] = [2, 3, 848];
+
+/**
  * Competitions between national teams. Their teams play most matches elsewhere (qualifiers,
  * friendlies, tournaments we do not track), so `sync:support` fetches each team's recent results
  * before a match; without them the form in previews is from the last window of this competition.

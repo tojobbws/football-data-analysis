@@ -18,6 +18,7 @@ import {
   type TieFixture,
 } from '@fp/analysis';
 import { runJob, type JobContext } from '@fp/database';
+import { QUALIFICATION_LEAGUES } from '@fp/shared';
 
 export const QUALIFICATION_VERSION = 'qualification-v0.1';
 
@@ -47,7 +48,8 @@ export function qualificationJob(ctx: JobContext, opts: QualificationOptions = {
       penalties: r.penalties,
       neutralVenue: r.neutral_venue,
     }));
-    const leagueIds = [...new Set(rules.map((r) => r.leagueId))];
+    // only the competitions that show a probability; the domestic cups' rules are for the AI's input (ADR 0027)
+    const leagueIds = [...new Set(rules.map((r) => r.leagueId))].filter((id) => QUALIFICATION_LEAGUES.includes(id));
     if (!leagueIds.length) return 0;
 
     // both legs of a tie fall within a few weeks of each other
@@ -72,7 +74,7 @@ export function qualificationJob(ctx: JobContext, opts: QualificationOptions = {
 
     let written = 0;
     const skipped: Record<string, number> = {};
-    for (const tie of buildTies(fixtures, rules)) {
+    for (const tie of buildTies(fixtures, rules.filter((r) => QUALIFICATION_LEAGUES.includes(r.leagueId)))) {
       if (tie.status !== 'FIRST_LEG_NEXT' && tie.status !== 'SECOND_LEG_NEXT') continue;
       const next = tie.legs.find((l) => l.status === 'NS' && l.kickoffAt > now);
       if (!next || next.kickoffAt > horizon) continue;

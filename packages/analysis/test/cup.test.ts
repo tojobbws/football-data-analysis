@@ -34,7 +34,11 @@ describe('parseRound', () => {
     ['Playoff round', 'PLAYOFF', null],
     ['Play-offs A/B', 'PLAYOFF', null],
     ['Knockout Round Play-offs', 'KNOCKOUT_PLAYOFF', null],
+    ['Round of 128', 'ROUND_OF_128', null],
+    ['Round of 64', 'ROUND_OF_64', null],
     ['Round of 32', 'ROUND_OF_32', null],
+    ['1/128-finals', 'OTHER', null],
+    ['1st Round Qualifying Replays', 'OTHER', null],
     ['Round of 16', 'ROUND_OF_16', null],
     ['Quarter-finals', 'QUARTER_FINAL', null],
     ['Semi-finals', 'SEMI_FINAL', null],
@@ -55,6 +59,8 @@ describe('parseRound', () => {
 
   it('labels in Thai and falls back to the provider text', () => {
     expect(stageLabelTh('Round of 16')).toBe('รอบ 16 ทีม');
+    expect(stageLabelTh('Round of 64')).toBe('รอบ 64 ทีม');
+    expect(stageLabelTh('Round of 128')).toBe('รอบ 128 ทีม');
     expect(stageLabelTh('League Stage - 3')).toBe('ลีกเฟส นัดที่ 3');
     expect(stageLabelTh('2nd Qualifying Round')).toBe('รอบคัดเลือกรอบที่ 2');
     expect(stageLabelTh('Mystery Cup Round')).toBe('Mystery Cup Round');

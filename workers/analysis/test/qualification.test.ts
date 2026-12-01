@@ -105,6 +105,20 @@ describe('qualificationJob', () => {
   });
 });
 
+describe('domestic cups (ADR 0027)', () => {
+  it('have rules for the AI input but never get a qualification forecast', async () => {
+    await q(`insert into leagues (id, name) values (143, 'Copa del Rey') on conflict do nothing`);
+    await q(`insert into competition_rules (league_id, from_season, stage, legs, extra_time, penalties) values (143, 2026, 'SEMI_FINAL', 2, true, true) on conflict do nothing`);
+    const insertFx = (id: number, home: number, away: number, kickoffDays: number, status: string, ft: [number, number] | null) =>
+      q(`insert into fixtures (id, league_id, season, round, kickoff_at, home_team_id, away_team_id, status_short, ft_home, ft_away, goals_home, goals_away) values ($1, 143, 2026, 'Semi-finals', $2, $3, $4, $5, $6, $7, $6, $7)`, [id, day(kickoffDays), home, away, status, ft?.[0] ?? null, ft?.[1] ?? null]);
+    await insertFx(300, 1, 2, -3, 'FT', [1, 0]);
+    await insertFx(301, 2, 1, 1, 'NS', null);
+    await matrixFor(301, 1, 1.3, 1.1);
+    await qualificationJob(ctx, { now: new Date(NOW.getTime() + 3_600_000) });
+    expect(await q(`select 1 from qualification_snapshots where fixture_id = 301`)).toEqual([]);
+  });
+});
+
 describe('before migration 0040', () => {
   it('finds no rules and does nothing instead of failing the hourly run', async () => {
     const broken = new Repository({ ...db, query: async () => Promise.reject(new Error('relation does not exist')) } as never);
