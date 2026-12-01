@@ -1,6 +1,6 @@
 /**
  * The featured list of a pick day, chosen once (featured-ai-v2, docs/adr/0014-one-daily-pick-run.md; featured-ai-v3
- * from docs/adr/0015-featured-ai-v3-nations-league.md, featured-ai-v4 from docs/adr/0018-featured-ai-v4-agreement.md). A pick day has one list: a day another chosen-once version
+ * from docs/adr/0015-featured-ai-v3-nations-league.md, featured-ai-v4 from docs/adr/0018-featured-ai-v4-agreement.md, featured-ai-v5 from docs/adr/0028-featured-ai-v5-domestic-cups.md). A pick day has one list: a day another chosen-once version
  * already listed (the switch day) gets none from this one.
  *
  * Runs hourly after `model:publish`. For the current pick day (14:00 → 14:00 Thai) without a list yet, between
@@ -9,7 +9,7 @@
  * statement: listed matches CONFIRMED with their rank, every other published match SKIPPED. It never changes after.
  * A day with no qualifying pick has no list (no rows) and is looked at again until LIST_LATEST_HOUR.
  */
-import { DAILY_MIN_MINUTES, FEATURED_AI_V4, FEATURED_CONFIGS, reserveFeatured, type FeaturedCandidate, type FeaturedConfig } from '@fp/analysis';
+import { DAILY_MIN_MINUTES, FEATURED_AI_V5, FEATURED_CONFIGS, reserveFeatured, type FeaturedCandidate, type FeaturedConfig } from '@fp/analysis';
 import { runJob, type JobContext } from '@fp/database';
 import { addHours, PICK_RUN_CUTOFF_HOUR, PICK_RUN_HOUR, pickDay } from '@fp/shared';
 
@@ -24,7 +24,7 @@ export interface FeaturedOnceOptions {
 const confidenceOf = (s: string | null) => (s === 'STRONG' ? 'HIGH' : s === 'MEDIUM' ? 'MEDIUM' : s === 'LEAN' ? 'LOW' : null);
 
 export function featuredOnceJob(ctx: JobContext, opts: FeaturedOnceOptions = {}) {
-  const cfg = opts.config ?? FEATURED_AI_V4;
+  const cfg = opts.config ?? FEATURED_AI_V5;
   const leagues = ctx.env.TRACKED_LEAGUES;
   const onceVersions = Object.values(FEATURED_CONFIGS).filter((c) => c.choose === 'ONCE').map((c) => c.version);
   if (!onceVersions.includes(cfg.version)) onceVersions.push(cfg.version);

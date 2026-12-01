@@ -3,8 +3,8 @@
 const path = require('path');
 const { Client } = require('pg');
 const { writeJson, fanPick, RESULT_WORD, logo } = require('../lib.cjs');
-const VERSIONS = ['featured-v2', 'featured-ai-v1', 'featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4'];
-const listVersion = (vs) => ['featured-ai-v4', 'featured-ai-v3', 'featured-ai-v2', 'featured-ai-v1', 'featured-v2'].find((v) => vs.includes(v)) || null;
+const VERSIONS = ['featured-v2', 'featured-ai-v1', 'featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4', 'featured-ai-v5'];
+const listVersion = (vs) => ['featured-ai-v5', 'featured-ai-v4', 'featured-ai-v3', 'featured-ai-v2', 'featured-ai-v1', 'featured-v2'].find((v) => vs.includes(v)) || null;
 (async () => {
   const c = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
   await c.connect();

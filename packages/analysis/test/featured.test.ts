@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
+import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_CONFIGS, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
 
 const at = (h: number) => new Date(Date.UTC(2026, 9, 17, h));
 const pick = (fixtureId: number, leagueId: number, supportScore: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate => ({
@@ -161,6 +161,34 @@ describe('featured-ai-v4 (ADR 0018)', () => {
     expect(isFeaturedEligible(ai(1, 5, { voteAgree: 3 }), FEATURED_AI_V4)).toBe(true);
     expect(isFeaturedEligible(ai(1, 39, { aiConfidence: 'LOW', voteAgree: 3 }), FEATURED_AI_V4)).toBe(false);
     for (const league of [536, 36, 7, 296, 1129, 143]) expect(isFeaturedEligible(ai(1, league, { voteAgree: 3 }), FEATURED_AI_V4)).toBe(false);
+  });
+});
+
+describe('featured-ai-v5 (ADR 0028)', () => {
+  const ai = (fixtureId: number, leagueId: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate =>
+    pick(fixtureId, leagueId, 0, { supportScore: null, distribution: null, engine: 'hybrid-ai-v1', aiConfidence: 'MEDIUM', dataGaps: 2, market: 'ASIAN_HANDICAP', voteAgree: 3, ...over });
+  const cups = [48, 45, 143, 137, 81, 66];
+
+  it('every domestic cup, the Copa del Rey included, may be listed; ai-v4 still leaves the Copa del Rey out', () => {
+    for (const league of cups) expect(isFeaturedEligible(ai(1, league), FEATURED_AI_V5)).toBe(true);
+    expect(isFeaturedEligible(ai(1, 143), FEATURED_AI_V4)).toBe(false);
+  });
+
+  it('puts no condition on the data of either side: a cup tie with many gaps is listed', () => {
+    expect(isFeaturedEligible(ai(1, 143, { dataGaps: 9 }), FEATURED_AI_V5)).toBe(true);
+    expect(ids(reserveFeatured([ai(1, 143, { dataGaps: 9 })], [], FEATURED_AI_V5))).toEqual([1]);
+  });
+
+  it('keeps the rest of ai-v4: scope, order, no cap per league, at most 5', () => {
+    for (const league of [536, 36, 7, 296, 1129]) expect(isFeaturedEligible(ai(1, league), FEATURED_AI_V5)).toBe(false);
+    expect(isFeaturedEligible(ai(1, 39, { aiConfidence: 'LOW' }), FEATURED_AI_V5)).toBe(false);
+    expect(ids(reserveFeatured([ai(1, 39, { voteAgree: 2 }), ai(2, 143, { voteAgree: 3 })], [], FEATURED_AI_V5))).toEqual([2, 1]);
+    expect(ids(reserveFeatured([1, 2, 3, 4, 5, 6].map((i) => ai(i, 81)), [], FEATURED_AI_V5))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('is a chosen-once version the job knows by name', () => {
+    expect(FEATURED_CONFIGS['featured-ai-v5']).toBe(FEATURED_AI_V5);
+    expect(FEATURED_AI_V5.choose).toBe('ONCE');
   });
 });
 

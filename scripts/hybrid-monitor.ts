@@ -89,8 +89,9 @@ for (let i = 0; i < Number(values.days); i++) {
     if (cutoffs.length) alerts.push(`${day} ${version}: ${cutoffs.length} inputs had data after the decision time removed`);
   }
   for (const f of featured) console.log(`featured ${f.version}: ${f.listed} listed, confirmed ${f.locked ? new Date(f.locked).toISOString() : '-'}`);
-  const v4 = featured.find((f) => f.version === 'featured-ai-v4');
-  if (!v4) alerts.push(`${day}: no featured-ai-v4 list`);
+  // featured-ai-v5 (ADR 0028) replaces v4 from its first pick day; either one is the day's list
+  const v4 = featured.find((f) => f.version === 'featured-ai-v5') ?? featured.find((f) => f.version === 'featured-ai-v4');
+  if (!v4) alerts.push(`${day}: no featured-ai-v5 or v4 list`);
   else if (v4.locked && Date.parse(v4.locked) > Date.parse(`${day}T09:15:00Z`)) alerts.push(`${day}: featured list confirmed late (${new Date(v4.locked).toISOString()})`);
 }
 console.log(alerts.length ? `\nALERTS:\n${alerts.map((a) => `  ⚠ ${a}`).join('\n')}` : '\nno alert');

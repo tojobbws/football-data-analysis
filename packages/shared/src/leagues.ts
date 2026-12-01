@@ -39,6 +39,11 @@ export const KNOWN_LEAGUES = {
   48: { name: 'League Cup', country: 'England' },
   // added 2026-11-10: Copa del Rey (fixtures, results, live; out of every featured version so far)
   143: { name: 'Copa del Rey', country: 'Spain' },
+  // added 2026-12-01: the other four big-five domestic cups (ADR 0027; featured-eligible from featured-ai-v5, ADR 0028)
+  45: { name: 'FA Cup', country: 'England' },
+  137: { name: 'Coppa Italia', country: 'Italy' },
+  81: { name: 'DFB Pokal', country: 'Germany' },
+  66: { name: 'Coupe de France', country: 'France' },
   // added 2026-11-09: national-team competitions outside Europe (fixtures, results, live; no featured picks)
   536: { name: 'CONCACAF Nations League', country: 'World' },
   36: { name: 'Africa Cup of Nations - Qualification', country: 'World' },
@@ -72,6 +77,16 @@ export const CROSS_LEAGUE_CUPS: Readonly<Record<number, readonly number[]>> = {
   // Copa del Rey: La Liga, Segunda, Primera Federación (2 groups), Segunda Federación (5) and Tercera Federación (18)
   // (API-Football /leagues?country=Spain, 2026-11-10). The regional amateur clubs of the early rounds have no league there.
   143: [140, 141, 435, 436, 875, 876, 877, 878, 879, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456],
+  // The four cups added 2026-12-01 (ADR 0027). Support leagues are down to the levels where API-Football lists the league
+  // for 2026 (checked with /leagues?country=…); clubs below them are reached team by team (issue 06 of .scratch/domestic-cups).
+  // FA Cup: Premier League down to National League and its North/South
+  45: [39, 40, 41, 42, 43, 50, 51],
+  // Coppa Italia: Serie A, Serie B and the three Serie C groups
+  137: [135, 136, 138, 942, 943],
+  // DFB-Pokal: Bundesliga, 2. Bundesliga, 3. Liga and the five Regionalligen
+  81: [78, 79, 80, 83, 84, 85, 86, 87],
+  // Coupe de France: Ligue 1, Ligue 2, Ligue 3 and the three National 2 groups (the API lists no National 3)
+  66: [61, 62, 63, 67, 68, 69],
 };
 
 /**

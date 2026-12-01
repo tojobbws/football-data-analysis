@@ -259,6 +259,8 @@ export const matchBySlug = cache(async (slug: string) => {
       venue:venues!fixtures_venue_id_fkey(name, city, image_url),
       home_ground:teams!fixtures_home_team_id_fkey(venue:venues(image_url))`)
     .eq('slug', slug)
+    // a fixture of a league the site does not show (a support league, ADR 0027) is not a page
+    .in('league_id', webEnv().leagues)
     .maybeSingle();
   if (error) fail('fixture', error);
   if (!f) return null;
@@ -291,7 +293,7 @@ export const matchBySlug = cache(async (slug: string) => {
     teamForm(m.away_team_id, m.kickoff_at),
     sb
       .from('fixtures')
-      .select('slug, kickoff_at, home_team_id, away_team_id, ft_home, ft_away, goals_home, goals_away, home:teams!fixtures_home_team_id_fkey(name), away:teams!fixtures_away_team_id_fkey(name)')
+      .select('slug, kickoff_at, league_id, home_team_id, away_team_id, ft_home, ft_away, goals_home, goals_away, league:leagues!fixtures_league_id_fkey(name), home:teams!fixtures_home_team_id_fkey(name), away:teams!fixtures_away_team_id_fkey(name)')
       .in('status_short', FINISHED)
       .lt('kickoff_at', m.kickoff_at)
       .or(`and(home_team_id.eq.${m.home_team_id},away_team_id.eq.${m.away_team_id}),and(home_team_id.eq.${m.away_team_id},away_team_id.eq.${m.home_team_id})`)
@@ -340,7 +342,8 @@ export const matchBySlug = cache(async (slug: string) => {
       | null
       | undefined,
     form: { home: formHome, away: formAway },
-    h2h: (h2h.data ?? []) as unknown as Array<{ slug: string; kickoff_at: string; home_team_id: number; ft_home: number | null; ft_away: number | null; goals_home: number | null; goals_away: number | null; home: { name: string }; away: { name: string } }>,
+    // `linkable`: only a match of a league the site shows has a page; the others (support leagues) are text
+    h2h: ((h2h.data ?? []) as unknown as Array<{ slug: string; kickoff_at: string; league_id: number; home_team_id: number; ft_home: number | null; ft_away: number | null; goals_home: number | null; goals_away: number | null; league: { name: string }; home: { name: string }; away: { name: string } }>).map((h) => ({ ...h, linkable: webEnv().leagues.includes(h.league_id) })),
     standings: (standings.data ?? []) as Array<{ team_id: number; rank: number; points: number; played: number; win: number; draw: number; lose: number; goals_for: number; goals_against: number; form: string | null }>,
     injuries: (injuries.data ?? []) as Array<{ team_id: number; player_id: number | null; player_name: string | null; type: string | null; reason: string | null }>,
     regulars,
@@ -1092,9 +1095,9 @@ export async function featuredRanks(date: string): Promise<Map<number, number>> 
 /**
  * The lists the site reads (ADR 0012). Before ADR 0014 a football day's list is the newest version that has slots for
  * that day; from featured-ai-v2 on, each pick day (14:00 → 14:00 Thai) has its own list, dated by the pick day, from
- * one version only (featured-ai-v3 takes over from the first pick day ai-v2 has not listed, ADR 0015; ai-v4 likewise, ADR 0018).
+ * one version only (featured-ai-v3 takes over from the first pick day ai-v2 has not listed, ADR 0015; ai-v4 and ai-v5 likewise, ADR 0018 and 0028).
  */
-const PICK_DAY_LISTS = ['featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4'];
+const PICK_DAY_LISTS = ['featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4', 'featured-ai-v5'];
 const FEATURED_VERSIONS = ['featured-v2', 'featured-ai-v1', ...PICK_DAY_LISTS];
 const isPickDayList = (version: unknown) => PICK_DAY_LISTS.includes(String(version));
 const listVersion = (versions: string[]) => (versions.includes('featured-ai-v1') ? 'featured-ai-v1' : versions.includes('featured-v2') ? 'featured-v2' : null);

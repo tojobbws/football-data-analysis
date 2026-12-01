@@ -118,9 +118,21 @@ export const FEATURED_AI_V4: FeaturedConfig = {
   rankByAgreement: true,
 };
 
+/**
+ * ADR 0028: ai-v4 with the domestic cups in scope. The Copa del Rey leaves the leagues left out, and the four cups added
+ * with ADR 0027 (FA Cup, Coppa Italia, DFB-Pokal, Coupe de France) were never in it, so every domestic cup may be listed,
+ * with no condition on the data of either side. Order, pool, caps and the single choice are those of ai-v4. A new version,
+ * so its count starts again.
+ */
+export const FEATURED_AI_V5: FeaturedConfig = {
+  ...FEATURED_AI_V4,
+  version: 'featured-ai-v5',
+  excludedLeagues: [296, 1129, 536, 36, 7],
+};
+
 /** Every version by name, for the report and the job that chooses a pick day's list. */
 export const FEATURED_CONFIGS: Readonly<Record<string, FeaturedConfig>> = Object.fromEntries(
-  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4].map((c) => [c.version, c]),
+  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5].map((c) => [c.version, c]),
 );
 
 /** The current pick of a match not locked yet. */

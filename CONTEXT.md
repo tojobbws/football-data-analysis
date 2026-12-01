@@ -176,6 +176,18 @@ _Avoid_: using it as a model input or a second opinion on the pick
 **Data coverage**:
 Which kinds of match data a league season provides (statistics, lineups, events, injuries, odds …); it decides which model inputs that league can use. A gap turns those inputs off for the league but never removes the league from picks.
 
+**Tracked competition (รายการที่ติดตาม)**:
+A league or cup the site shows to fans and can make picks on. Its matches appear in lists, match pages and /performance.
+_Avoid_: "tracked league" for a cup (say competition); calling a support league tracked
+
+**Domestic cup (ถ้วยในประเทศ)**:
+A knockout competition inside one country whose clubs come from many divisions (League Cup, FA Cup, Copa del Rey, Coppa Italia, DFB-Pokal, Coupe de France). A tracked competition like any league: shown to fans, picks allowed, and its matches can be watched matches.
+_Avoid_: super cup (a one-off match, not a domestic cup)
+
+**Support league (ลีกเสริม)**:
+A domestic league whose clubs play in a tracked cup but that the site does not track (e.g. Segunda RFEF behind the Copa del Rey, a second division behind a UEFA club cup). Its data is kept only to analyse the cup matches of its clubs: never shown to fans, never picked.
+_Avoid_: showing a support league's table or matches on fan pages; "lower league" (a support league can be a top division of a smaller country)
+
 ### Advertising
 
 **Banner (ป้ายโฆษณา)**:

@@ -736,19 +736,29 @@ function H2HSection({ d }: { d: Data }) {
             const as = h.ft_away ?? h.goals_away;
             const homeWon = hs != null && as != null && hs > as;
             const awayWon = hs != null && as != null && as > hs;
+            const row = (
+              <>
+                <span className="whitespace-nowrap text-xs text-zinc-500">{shortDayTH(h.kickoff_at)}</span>
+                <span className="min-w-0 leading-snug">
+                  <span className={`block ${homeWon ? 'font-semibold text-zinc-950' : 'text-zinc-600'}`}>{h.home.name}</span>
+                  <span className={`block ${awayWon ? 'font-semibold text-zinc-950' : 'text-zinc-600'}`}>{h.away.name}</span>
+                  {h.linkable ? null : <span className="block text-xs text-zinc-400">{h.league.name}</span>}
+                </span>
+                <span className="text-right font-semibold leading-snug tabular-nums text-zinc-950">
+                  <span className="block">{hs ?? '–'}</span>
+                  <span className="block">{as ?? '–'}</span>
+                </span>
+              </>
+            );
             return (
               <li key={h.slug}>
-                <Link href={`/matches/${h.slug}`} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-2 py-2 transition-colors duration-150 hover:bg-zinc-50">
-                  <span className="whitespace-nowrap text-xs text-zinc-500">{shortDayTH(h.kickoff_at)}</span>
-                  <span className="min-w-0 leading-snug">
-                    <span className={`block ${homeWon ? 'font-semibold text-zinc-950' : 'text-zinc-600'}`}>{h.home.name}</span>
-                    <span className={`block ${awayWon ? 'font-semibold text-zinc-950' : 'text-zinc-600'}`}>{h.away.name}</span>
-                  </span>
-                  <span className="text-right font-semibold leading-snug tabular-nums text-zinc-950">
-                    <span className="block">{hs ?? '–'}</span>
-                    <span className="block">{as ?? '–'}</span>
-                  </span>
-                </Link>
+                {h.linkable ? (
+                  <Link href={`/matches/${h.slug}`} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-2 py-2 transition-colors duration-150 hover:bg-zinc-50">
+                    {row}
+                  </Link>
+                ) : (
+                  <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-2 py-2">{row}</div>
+                )}
               </li>
             );
           })}
