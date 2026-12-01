@@ -94,6 +94,62 @@ export function syncSupportLeagues(ctx: JobContext, opts: { last?: number; natio
   });
 }
 
+/**
+ * Support clubs (ADR 0027, issue 06 of .scratch/domestic-cups): for each club with a tracked cup match in the next
+ * `hours` whose own league is not tracked (a Segunda RFEF club in the Copa del Rey, a 3. Liga club in the DFB-Pokal):
+ * its last `last` matches in any competition (1 request per club), then events, statistics (xG where the API has them)
+ * and lineups of those matches (20 per request), and the table of its league. No odds, no injuries, nothing shown on the
+ * site. The Hybrid AI reads those matches as the club's recent form, so its input has the data the club's league provides.
+ * A club whose league is unknown to us (no league match stored yet) is fetched too. `maxClubs` caps one run's requests.
+ */
+export function syncSupportTeams(ctx: JobContext, opts: { hours?: number; last?: number; maxClubs?: number; now?: Date } = {}) {
+  const tracked = new Set(ctx.env.TRACKED_LEAGUES);
+  const cups = ctx.env.TRACKED_LEAGUES.filter((l) => CROSS_LEAGUE_CUPS[l]);
+  const hours = opts.hours ?? 48;
+  const last = opts.last ?? 10;
+  const maxClubs = opts.maxClubs ?? 300;
+  return runJob(ctx, 'support-teams', { cups, hours, last, maxClubs }, async () => {
+    if (!cups.length) return 0;
+    const now = opts.now ?? new Date();
+    const ties = await ctx.repo.fixturesForCandidates(cups, now.toISOString(), addHours(now, hours).toISOString());
+    const teamIds = [...new Set(ties.flatMap((f) => [f.homeTeamId, f.awayTeamId]))];
+    // the leagues a club can belong to: the tracked ones and the lists behind the tracked cups, never a cup itself (its next tie would be every club's newest match)
+    const cupIds = new Set(Object.keys(CROSS_LEAGUE_CUPS).map(Number));
+    const domestic = [...new Set([...ctx.env.TRACKED_LEAGUES, ...cups.flatMap((c) => CROSS_LEAGUE_CUPS[c] ?? [])])].filter((l) => !cupIds.has(l));
+    const own = await ctx.repo.teamDomesticLeagues(teamIds, domestic);
+    let clubs = teamIds.filter((t) => {
+      const league = own.get(t)?.leagueId;
+      return league === undefined || !tracked.has(league);
+    });
+    if (clubs.length > maxClubs) {
+      ctx.log.warn('support-teams: more clubs than the cap, the rest wait for the next run', { clubs: clubs.length, maxClubs });
+      clubs = clubs.slice(0, maxClubs);
+    }
+    let n = 0;
+    const finished = new Set<number>();
+    for (const team of clubs) {
+      const { data } = await ctx.api.fixtures({ team, last });
+      n += await persistFixtures(ctx.repo, data, { withDetails: false });
+      for (const f of data) if (['FT', 'AET', 'PEN'].includes(f.fixture.status.short)) finished.add(f.fixture.id);
+    }
+    const missing = await ctx.repo.fixturesMissingDetails([...finished]);
+    for (const batch of chunk(missing, MAX_FIXTURE_IDS_PER_CALL)) {
+      const { data } = await ctx.api.fixturesByIds(batch);
+      n += await persistFixtures(ctx.repo, data, { withDetails: true });
+      await ctx.repo.markFixtureDetailsSynced(data.filter((f) => ['FT', 'AET', 'PEN'].includes(f.fixture.status.short)).map((f) => f.fixture.id));
+    }
+    // the table of each untracked league a club plays in (a club with no stored league has none)
+    const leagues = new Map<string, { leagueId: number; season: number }>();
+    for (const t of clubs) {
+      const l = own.get(t);
+      if (l) leagues.set(`${l.leagueId}/${l.season}`, l);
+    }
+    for (const { leagueId, season } of leagues.values()) n += await syncLeagueStandings(ctx, leagueId, season);
+    ctx.log.info('support-teams', { ties: ties.length, clubs: clubs.length, matches: finished.size, detailed: missing.length, tables: leagues.size });
+    return n;
+  });
+}
+
 /** Finished matches: events, statistics (incl. xG), lineups, player stats — 20 fixtures per request. */
 export function syncFinishedDetails(ctx: JobContext, opts: { limit?: number; leagues?: number[]; seasons?: number[] } = {}) {
   // optional filters, e.g. backfill history only for some leagues/seasons
@@ -203,22 +259,27 @@ export function syncApiPredictions(ctx: JobContext, opts: { hours?: number; minG
   });
 }
 
+/** One league-season's table(s): upserted, and groups the API no longer sends are removed. Returns rows written. */
+async function syncLeagueStandings(ctx: JobContext, league: number, season: number): Promise<number> {
+  let n = 0;
+  const { data } = await ctx.api.standings({ league, season });
+  const sent = new Set<string>();
+  for (const item of data) {
+    const skipped = standingTeamsWithoutId(item);
+    if (skipped.length) ctx.log.warn('standings rows without a team id skipped', { league, season, teams: skipped });
+    n += await ctx.repo.upsertStandings(toStandingRows(item));
+    for (const g of standingGroupNames(item)) sent.add(g);
+  }
+  // a group the API no longer sends (renamed) would otherwise stay as a stale table next to the live one
+  const dropped = await ctx.repo.pruneStandingGroups(league, season, [...sent]);
+  if (dropped) ctx.log.warn('standings groups the API no longer sends were removed', { league, season, rows: dropped, kept: [...sent] });
+  return n;
+}
+
 export function syncStandings(ctx: JobContext) {
   return runJob(ctx, 'standings', { leagues: ctx.env.TRACKED_LEAGUES }, async () => {
     let n = 0;
-    for (const { league, season } of await trackedLeagueSeasons(ctx)) {
-      const { data } = await ctx.api.standings({ league, season });
-      const sent = new Set<string>();
-      for (const item of data) {
-        const skipped = standingTeamsWithoutId(item);
-        if (skipped.length) ctx.log.warn('standings rows without a team id skipped', { league, season, teams: skipped });
-        n += await ctx.repo.upsertStandings(toStandingRows(item));
-        for (const g of standingGroupNames(item)) sent.add(g);
-      }
-      // a group the API no longer sends (renamed) would otherwise stay as a stale table next to the live one
-      const dropped = await ctx.repo.pruneStandingGroups(league, season, [...sent]);
-      if (dropped) ctx.log.warn('standings groups the API no longer sends were removed', { league, season, rows: dropped, kept: [...sent] });
-    }
+    for (const { league, season } of await trackedLeagueSeasons(ctx)) n += await syncLeagueStandings(ctx, league, season);
     return n;
   });
 }

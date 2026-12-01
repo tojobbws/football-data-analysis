@@ -111,6 +111,7 @@ jobs:
           step npm run sync:predictions -- --hours 48
           step npm run sync:standings
           step npm run sync:support
+          step npm run sync:support-teams
           step npm run model:probabilities -- --days 7
           step npm run model:closing
           step npm run model:refresh-web

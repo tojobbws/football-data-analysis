@@ -14,6 +14,7 @@ import {
   syncResults,
   syncStandings,
   syncSupportLeagues,
+  syncSupportTeams,
   syncTeams,
 } from './jobs.js';
 
@@ -30,6 +31,8 @@ jobs:
   injuries [--days N]             injuries for the next N days (default 3)
   predictions [--hours N]         API-Football predictions for next N hours (default 48)
   standings
+  support-teams [--hours N] [--last N]  clubs of a tracked cup match in the next N hours (default 48) whose league is not tracked:
+                                  their last N matches (default 10) with events/statistics/lineups, and their league table
   support  [--last N]             results of untracked domestic leagues behind cross-league cups (last N per league, default 30)
                                   + last 5 results of national teams playing a tracked national-team match within 72 h
   players  [--max-pages N]        player season stats (heavy, weekly)
@@ -95,6 +98,9 @@ async function main() {
         break;
       case 'predictions':
         await syncApiPredictions(ctx, { hours: num(values.hours) });
+        break;
+      case 'support-teams':
+        await syncSupportTeams(ctx, { hours: num(values.hours), last: num(values.last) });
         break;
       case 'support':
         await syncSupportLeagues(ctx, { last: num(values.last) });

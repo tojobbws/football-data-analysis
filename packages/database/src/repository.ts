@@ -402,6 +402,40 @@ export class Repository {
     return res.rows.map((r) => Number(r.id));
   }
 
+  /**
+   * Of the given finished fixtures, the ones whose events/statistics/lineups are not stored yet (or were stored before the
+   * match ended): the same rule as fixturesNeedingDetails, but for known ids.
+   */
+  async fixturesMissingDetails(ids: number[]): Promise<number[]> {
+    if (!ids.length) return [];
+    const res = await this.db.query<{ id: string | number }>(
+      `select id from fixtures
+        where id = any($1::bigint[]) and status_short in ('FT','AET','PEN')
+          and (details_synced_at is null or details_synced_at < kickoff_at + interval '3 hours')
+        order by kickoff_at desc`,
+      [ids],
+    );
+    return res.rows.map((r) => Number(r.id));
+  }
+
+  /**
+   * Each team's own league among `leagueIds` (the domestic leagues behind the cups we track): the league of its newest
+   * match in the last 400 days, with that season. A team with no stored match in those leagues is left out. The league
+   * stubs that fixtures create carry no type, so the leagues are named, not recognised.
+   */
+  async teamDomesticLeagues(teamIds: number[], leagueIds: number[]): Promise<Map<number, { leagueId: number; season: number }>> {
+    if (!teamIds.length || !leagueIds.length) return new Map();
+    const res = await this.db.query<{ team_id: string | number; league_id: string | number; season: number }>(
+      `select distinct on (t.team_id) t.team_id, f.league_id, f.season
+         from unnest($1::bigint[]) as t(team_id)
+         join fixtures f on f.home_team_id = t.team_id or f.away_team_id = t.team_id
+        where f.league_id = any($2::int[]) and f.kickoff_at > now() - interval '400 days'
+        order by t.team_id, f.kickoff_at desc`,
+      [teamIds, leagueIds],
+    );
+    return new Map(res.rows.map((r) => [Number(r.team_id), { leagueId: Number(r.league_id), season: Number(r.season) }]));
+  }
+
   async upcomingFixtures(leagueIds: number[], fromIso: string, toIso: string): Promise<Array<{ id: number; kickoff_at: string; league_id: number }>> {
     const res = await this.db.query<{ id: string | number; kickoff_at: string | Date; league_id: number }>(
       `select id, kickoff_at, league_id from fixtures

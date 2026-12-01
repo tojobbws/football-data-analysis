@@ -7,7 +7,7 @@ import { ApiFootball, ApiFootballClient } from '@fp/football';
 import { createLogger, type Env } from '@fp/shared';
 import { createTestDb } from '../../../packages/database/test/helpers.js';
 import detail from '../../../packages/football/test/fixtures/fixture-detail.json' with { type: 'json' };
-import { pruneStorage, syncApiPredictions, syncFinishedDetails, syncFixtures, syncLeagues, syncResults, syncSupportLeagues, syncTeams } from '../src/jobs.js';
+import { pruneStorage, syncApiPredictions, syncFinishedDetails, syncFixtures, syncLeagues, syncResults, syncSupportLeagues, syncSupportTeams, syncTeams } from '../src/jobs.js';
 import { syncOdds } from '../../odds-sync/src/jobs.js';
 
 const future = new Date(Date.now() + 2 * 86_400_000).toISOString();
@@ -29,6 +29,8 @@ const friendlyOf = (team: number) => ({
   teams: { home: { id: team, name: 'Nation ' + team, logo: null, winner: true }, away: { id: 777, name: 'Other Nation', logo: null, winner: false } },
 });
 const teamCalls: string[] = [];
+const standingsCalls: string[] = [];
+const idsCalls: string[] = [];
 
 const oddsQuote = { update: '2026-10-06T10:00:00+00:00', home: '1.95' };
 
@@ -62,6 +64,8 @@ const routes: Record<string, (p: URLSearchParams) => unknown[]> = {
 const fakeFetch = (async (input: URL | RequestInfo) => {
   const url = new URL(String(input));
   if (url.pathname === '/fixtures' && url.searchParams.get('team')) teamCalls.push(url.searchParams.get('team')!);
+  if (url.pathname === '/fixtures' && url.searchParams.get('ids')) idsCalls.push(url.searchParams.get('ids')!);
+  if (url.pathname === '/standings') standingsCalls.push(`${url.searchParams.get('league')}/${url.searchParams.get('season')}`);
   const handler = routes[url.pathname];
   const response = handler ? handler(url.searchParams) : [];
   return new Response(JSON.stringify({ get: url.pathname, parameters: {}, errors: [], results: response.length, paging: { current: 1, total: 1 }, response }), { status: 200 });
@@ -247,5 +251,46 @@ describe('support: national teams', () => {
     teamCalls.length = 0;
     await syncSupportLeagues(ctx);
     expect(teamCalls).toEqual([]);
+  });
+});
+
+describe('support clubs of a tracked cup (ADR 0027)', () => {
+  const cupCtx = () => ({ ...ctx, env: { ...ctx.env, TRACKED_LEAGUES: [39, 143] } });
+
+  it('fetches only the clubs whose own league is not tracked: their recent matches, the details and the table', async () => {
+    await db.query(`insert into leagues (id, name, type) values (143, 'Copa del Rey', 'Cup'), (879, 'Segunda RFEF - Group 5', null) on conflict do nothing`);
+    await db.query(`insert into teams (id, name) values (901, 'Numancia'), (902, 'Albacete II'), (903, 'Club With No League Yet') on conflict do nothing`);
+    await db.query(`insert into fixtures (id, league_id, season, kickoff_at, home_team_id, away_team_id, status_short, goals_home, goals_away) values
+        (8001, 879, 2026, now() - interval '5 days', 901, 902, 'FT', 2, 1),
+        (8002, 143, 2026, now() + interval '30 hours', 40, 901, 'NS', null, null),
+        (8003, 143, 2026, now() + interval '30 hours', 42, 903, 'NS', null, null),
+        (8004, 143, 2026, now() + interval '5 days', 40, 902, 'NS', null, null)`);
+    teamCalls.length = 0;
+    standingsCalls.length = 0;
+    idsCalls.length = 0;
+    await syncSupportTeams(cupCtx());
+    // Liverpool (40) and Arsenal (42) play in a tracked league: not fetched; 902 plays only after the 48 h window
+    expect(teamCalls.sort()).toEqual(['901', '903']);
+    // 903 has no stored league match: fetched, but it has no table to ask for
+    expect(standingsCalls).toEqual(['879/2026']);
+    expect(idsCalls.length).toBe(1);
+    // the matches the team calls returned are stored, and their details were asked for in one batch
+    expect(await one(`select league_id from fixtures where id = 3901`)).toEqual({ league_id: 10 });
+    expect(idsCalls[0]!.split('-')).toContain('3901');
+    expect((await one(`select details_synced_at is not null as synced from fixtures where id = 1001`)).synced).toBe(true);
+  });
+
+  it('asks for nothing when no tracked competition is a cup', async () => {
+    teamCalls.length = 0;
+    standingsCalls.length = 0;
+    await syncSupportTeams(ctx);
+    expect(teamCalls).toEqual([]);
+    expect(standingsCalls).toEqual([]);
+  });
+
+  it('caps the clubs of one run', async () => {
+    teamCalls.length = 0;
+    await syncSupportTeams(cupCtx(), { maxClubs: 1 });
+    expect(teamCalls).toHaveLength(1);
   });
 });
