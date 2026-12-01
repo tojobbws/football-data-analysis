@@ -1,6 +1,6 @@
 import type { JobBudget } from './budget.js';
 import type { OddsRow, RawResponseRecord } from '@fp/football';
-import { LIVE_STATUSES } from '@fp/shared';
+import { chunk, LIVE_STATUSES } from '@fp/shared';
 import type { Db, Queryable } from './db.js';
 import { insertReturning, insertRows, toParam, writeRows, type Row } from './upsert.js';
 
@@ -115,6 +115,40 @@ export class Repository {
   /** Give the freed space back to the OS (plain DELETE only marks it reusable). Locks the table briefly. */
   async vacuumRawResponses(): Promise<void> {
     await this.db.exec('vacuum full api_raw_responses');
+  }
+
+  /**
+   * Model history retention (migration 0065, ADR 0002): for fixtures that kicked off in the last N days, keep only the
+   * probability snapshots and candidate runs a reader uses (last before kickoff, before each publish and Hybrid AI
+   * decision; runs picks came from). Batched by fixture so each delete stays short.
+   */
+  async pruneModelHistory(days: number, batchSize = 50): Promise<{ probabilities: number; candidates: number; fixtures: number }> {
+    const { rows } = await this.db.query<{ id: string | number }>(
+      `select f.id from fixtures f
+        where f.kickoff_at <= now() and f.kickoff_at > now() - make_interval(days => $1)
+          and (exists (select 1 from probability_predictions p where p.fixture_id = f.id)
+               or exists (select 1 from analysis_runs r where r.fixture_id = f.id))
+        order by f.kickoff_at`,
+      [days],
+    );
+    const ids = rows.map((r) => Number(r.id));
+    let probabilities = 0;
+    let candidates = 0;
+    for (const batch of chunk(ids, batchSize)) {
+      const res = await this.db.query<{ probabilities_deleted: string | number; candidates_deleted: string | number }>(
+        'select * from fp_prune_model_history($1::bigint[])',
+        [batch],
+      );
+      probabilities += Number(res.rows[0]?.probabilities_deleted ?? 0);
+      candidates += Number(res.rows[0]?.candidates_deleted ?? 0);
+    }
+    return { probabilities, candidates, fixtures: ids.length };
+  }
+
+  /** Give the model history tables' freed space back to the OS. Locks each table while it is rewritten. */
+  async vacuumModelHistory(): Promise<void> {
+    await this.db.exec('vacuum full probability_predictions');
+    await this.db.exec('vacuum full analysis_candidates');
   }
 
   async databaseSizeBytes(): Promise<number> {

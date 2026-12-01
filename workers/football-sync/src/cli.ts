@@ -34,7 +34,10 @@ jobs:
                                   + last 5 results of national teams playing a tracked national-team match within 72 h
   players  [--max-pages N]        player season stats (heavy, weekly)
   bootstrap                       leagues -> teams -> fixtures -> standings
-  prune    [--days N] [--vacuum]  delete raw API responses older than N days (default 3; odds snapshots are kept); --vacuum frees the raw table's disk space`;
+  prune    [--days N] [--model-days N] [--vacuum] [--vacuum-model]
+                                  delete raw API responses older than N days (default 3; odds snapshots are kept) and the unread
+                                  model history of matches that kicked off in the last --model-days (default 3; first run: 3650);
+                                  --vacuum frees the raw table's disk space, --vacuum-model the model history tables' (locks them)`;
 
 async function main() {
   loadDotEnvFile();
@@ -51,6 +54,8 @@ async function main() {
       hours: { type: 'string' },
       'max-pages': { type: 'string' },
       vacuum: { type: 'boolean' },
+      'model-days': { type: 'string' },
+      'vacuum-model': { type: 'boolean' },
       last: { type: 'string' },
     },
   });
@@ -101,7 +106,7 @@ async function main() {
         await syncPlayers(ctx, { maxPages: num(values['max-pages']) });
         break;
       case 'prune':
-        await pruneStorage(ctx, { days: num(values.days), vacuum: values.vacuum });
+        await pruneStorage(ctx, { days: num(values.days), modelDays: num(values['model-days']), vacuum: values.vacuum, vacuumModel: values['vacuum-model'] });
         break;
       case 'bootstrap':
         await syncLeagues(ctx);

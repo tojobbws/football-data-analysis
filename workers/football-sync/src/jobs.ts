@@ -239,17 +239,29 @@ export function syncPlayers(ctx: JobContext, opts: { maxPages?: number } = {}) {
 
 /**
  * Retention (ADR 0002): drop raw API audit rows older than N days (default 3); odds snapshots are kept for good.
- * --vacuum also returns the raw table's space to the OS.
+ * Model history of matches that kicked off in the last `modelDays` days (default 3) keeps only what readers use
+ * (migration 0065). --vacuum also returns the raw table's space to the OS; --vacuum-model rewrites the two model
+ * history tables (one-off after the first full prune: it locks them while it runs).
  */
-export function pruneStorage(ctx: JobContext, opts: { days?: number; vacuum?: boolean } = {}) {
+export function pruneStorage(ctx: JobContext, opts: { days?: number; modelDays?: number; vacuum?: boolean; vacuumModel?: boolean } = {}) {
   const days = opts.days ?? 3;
-  return runJob(ctx, 'prune', { days, vacuum: !!opts.vacuum }, async () => {
+  const modelDays = opts.modelDays ?? 3;
+  return runJob(ctx, 'prune', { days, modelDays, vacuum: !!opts.vacuum, vacuumModel: !!opts.vacuumModel }, async () => {
     const before = await ctx.repo.databaseSizeBytes();
     const raw = await ctx.repo.pruneRawResponses(days);
+    const model = await ctx.repo.pruneModelHistory(modelDays);
     if (opts.vacuum) await ctx.repo.vacuumRawResponses();
+    if (opts.vacuumModel) await ctx.repo.vacuumModelHistory();
     const after = await ctx.repo.databaseSizeBytes();
     const mb = (b: number) => Math.round(b / 1048576);
-    ctx.log.info('storage pruned', { rawDeleted: raw, dbSizeMbBefore: mb(before), dbSizeMbAfter: mb(after) });
-    return raw;
+    ctx.log.info('storage pruned', {
+      rawDeleted: raw,
+      modelFixtures: model.fixtures,
+      probabilitiesDeleted: model.probabilities,
+      candidatesDeleted: model.candidates,
+      dbSizeMbBefore: mb(before),
+      dbSizeMbAfter: mb(after),
+    });
+    return raw + model.probabilities + model.candidates;
   });
 }
