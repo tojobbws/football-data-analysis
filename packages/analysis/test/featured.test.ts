@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_CONFIGS, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
+import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_CONFIGS, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
 
 const at = (h: number) => new Date(Date.UTC(2026, 9, 17, h));
 const pick = (fixtureId: number, leagueId: number, supportScore: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate => ({
@@ -189,6 +189,48 @@ describe('featured-ai-v5 (ADR 0028)', () => {
   it('is a chosen-once version the job knows by name', () => {
     expect(FEATURED_CONFIGS['featured-ai-v5']).toBe(FEATURED_AI_V5);
     expect(FEATURED_AI_V5.choose).toBe('ONCE');
+  });
+});
+
+describe('featured-ai-v6 (ADR 0029)', () => {
+  const ai = (fixtureId: number, leagueId: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate =>
+    pick(fixtureId, leagueId, 0, { supportScore: null, distribution: null, engine: 'hybrid-ai-v1', aiConfidence: 'MEDIUM', voteConfidence: 'MEDIUM', dataGaps: 2, market: 'ASIAN_HANDICAP', voteAgree: 3, ...over });
+
+  it('majorityConfidence: the level at least two answers on the pick side stated', () => {
+    expect(majorityConfidence({ high: 0, mediumOrHigh: 2 })).toBe('MEDIUM'); // LOW, MEDIUM, MEDIUM (Liverpool, 2 Dec 2026)
+    expect(majorityConfidence({ high: 0, mediumOrHigh: 1 })).toBe('LOW'); // LOW, LOW, MEDIUM (Newcastle vs Man Utd)
+    expect(majorityConfidence({ high: 2, mediumOrHigh: 3 })).toBe('HIGH');
+    expect(majorityConfidence({ high: 1, mediumOrHigh: 2 })).toBe('MEDIUM');
+    expect(majorityConfidence({ high: 0, mediumOrHigh: 0 })).toBe('LOW');
+    expect(majorityConfidence(null)).toBeNull();
+  });
+
+  it('reads the majority: stored LOW with a MEDIUM majority is in, stored MEDIUM with a LOW majority is out; ai-v5 the reverse', () => {
+    const liverpool = ai(1, 39, { aiConfidence: 'LOW', voteConfidence: 'MEDIUM' });
+    const lowMajority = ai(2, 39, { aiConfidence: 'MEDIUM', voteConfidence: 'LOW' });
+    expect(isFeaturedEligible(liverpool, FEATURED_AI_V6)).toBe(true);
+    expect(isFeaturedEligible(lowMajority, FEATURED_AI_V6)).toBe(false);
+    expect(isFeaturedEligible(liverpool, FEATURED_AI_V5)).toBe(false);
+    expect(isFeaturedEligible(lowMajority, FEATURED_AI_V5)).toBe(true);
+  });
+
+  it('a pick without votes (before prompt v1.6) falls back to the stored confidence', () => {
+    expect(isFeaturedEligible(ai(1, 39, { aiConfidence: 'MEDIUM', voteConfidence: null }), FEATURED_AI_V6)).toBe(true);
+    expect(isFeaturedEligible(ai(1, 39, { aiConfidence: 'LOW', voteConfidence: null }), FEATURED_AI_V6)).toBe(false);
+  });
+
+  it('orders HIGH before MEDIUM by the majority, after agreement, as ai-v5 does with the stored level', () => {
+    const list = reserveFeatured([ai(1, 39, { aiConfidence: 'HIGH', voteConfidence: 'MEDIUM' }), ai(2, 140, { aiConfidence: 'MEDIUM', voteConfidence: 'HIGH' })], [], FEATURED_AI_V6);
+    expect(ids(list)).toEqual([2, 1]);
+    expect(ids(reserveFeatured([ai(1, 39, { voteAgree: 2, voteConfidence: 'HIGH' }), ai(2, 140, { voteAgree: 3 })], [], FEATURED_AI_V6))).toEqual([2, 1]);
+  });
+
+  it('keeps the rest of ai-v5 and is a chosen-once version the job knows by name', () => {
+    const { version, confidenceFrom, ...rest } = FEATURED_AI_V6;
+    const { version: v5, confidenceFrom: c5, ...rest5 } = FEATURED_AI_V5;
+    expect(rest).toEqual(rest5);
+    expect([version, confidenceFrom, v5, c5]).toEqual(['featured-ai-v6', 'MAJORITY', 'featured-ai-v5', undefined]);
+    expect(FEATURED_CONFIGS['featured-ai-v6']).toBe(FEATURED_AI_V6);
   });
 });
 

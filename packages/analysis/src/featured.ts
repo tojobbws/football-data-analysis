@@ -38,10 +38,26 @@ export interface FeaturedConfig {
   choose?: 'HOURLY' | 'ONCE';
   /** AI pool: how many of the Hybrid AI's three answers gave the pick (3 of 3 before 2 of 3) comes first in the order (featured-ai-v4, ADR 0018) */
   rankByAgreement?: boolean;
+  /**
+   * AI pool: which confidence the floor and the order read. STORED (default, ai-v1 to ai-v5): the one stored on the
+   * pick, i.e. the first answer on the majority side. MAJORITY (featured-ai-v6, ADR 0029): the level at least two of
+   * the three answers on the pick's side stated (majorityConfidence); a pick without votes falls back to STORED.
+   */
+  confidenceFrom?: 'STORED' | 'MAJORITY';
 }
 
 /** The AI's confidence in the evidence, as stored on its published pick (STRONG = HIGH, MEDIUM, LEAN = LOW). */
 export type AiConfidence = 'HIGH' | 'MEDIUM' | 'LOW';
+
+/**
+ * The confidence most of the three answers stated (ADR 0029): HIGH when at least two answers on the pick's side said
+ * HIGH, MEDIUM when at least two said MEDIUM or HIGH, LOW otherwise. Null before prompt v1.6 (one answer, no votes).
+ * `high` and `mediumOrHigh` count only the answers that gave the pick's side.
+ */
+export function majorityConfidence(votes: { high: number; mediumOrHigh: number } | null): AiConfidence | null {
+  if (!votes) return null;
+  return votes.high >= 2 ? 'HIGH' : votes.mediumOrHigh >= 2 ? 'MEDIUM' : 'LOW';
+}
 
 /** Frozen for the shadow trial (ADR 0004): any change is a new version and the count restarts. */
 export const FEATURED_V1: FeaturedConfig = {
@@ -130,9 +146,22 @@ export const FEATURED_AI_V5: FeaturedConfig = {
   excludedLeagues: [296, 1129, 536, 36, 7],
 };
 
+/**
+ * ADR 0029: ai-v5 with the confidence most of the three answers stated in place of the first answer's. The floor
+ * (MEDIUM or higher) and the order read majorityConfidence; scope, caps, order and the single choice are those of
+ * ai-v5. Chosen because the stored level depends on which answer came first, not because it was shown to pick better:
+ * the 2026-12-02 replay (scripts/research/featured-confidence-rule.ts) found no measurable difference. A new version,
+ * so its count starts again.
+ */
+export const FEATURED_AI_V6: FeaturedConfig = {
+  ...FEATURED_AI_V5,
+  version: 'featured-ai-v6',
+  confidenceFrom: 'MAJORITY',
+};
+
 /** Every version by name, for the report and the job that chooses a pick day's list. */
 export const FEATURED_CONFIGS: Readonly<Record<string, FeaturedConfig>> = Object.fromEntries(
-  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5].map((c) => [c.version, c]),
+  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6].map((c) => [c.version, c]),
 );
 
 /** The current pick of a match not locked yet. */
@@ -148,6 +177,8 @@ export interface FeaturedCandidate {
   /** pool AI only */
   engine?: string | null;
   aiConfidence?: AiConfidence | null;
+  /** pool AI only: majorityConfidence of the pick's decision (null before prompt v1.6); read when cfg.confidenceFrom is MAJORITY */
+  voteConfidence?: AiConfidence | null;
   /** pool AI only: items the decision lists as missing data; fewer is better */
   dataGaps?: number;
   /** pool AI only: how many of the AI's three answers gave this pick (null before prompt v1.6, which asked once) */
@@ -170,13 +201,18 @@ function rankScore(c: FeaturedCandidate, cfg: FeaturedConfig): number {
   return cfg.rankBy === 'BLENDED' ? (blendedProbability(c, cfg.modelWeight) ?? -1) : (c.supportScore ?? -1);
 }
 
+/** The confidence a version reads: the stored one, or (ai-v6) the majority's, falling back to the stored one without votes. */
+function confidenceFor(c: FeaturedCandidate, cfg: FeaturedConfig): AiConfidence | null | undefined {
+  return cfg.confidenceFrom === 'MAJORITY' && c.voteConfidence != null ? c.voteConfidence : c.aiConfidence;
+}
+
 /**
  * Pool AI order (ADR 0012): the AI's confidence, then on a tie priority leagues, fewer data gaps, earlier kick-off, fixture id.
  * featured-ai-v4 (ADR 0018) puts the agreement of the three answers first: 3 of 3 before 2 of 3 (unknown counts as none).
  */
 function compareAi(a: FeaturedCandidate, b: FeaturedCandidate, cfg: FeaturedConfig): number {
   const agree = (c: FeaturedCandidate) => (cfg.rankByAgreement ? -(c.voteAgree ?? 0) : 0);
-  const conf = (c: FeaturedCandidate) => (c.aiConfidence === 'HIGH' ? 0 : 1);
+  const conf = (c: FeaturedCandidate) => (confidenceFor(c, cfg) === 'HIGH' ? 0 : 1);
   const pri = (c: FeaturedCandidate) => (cfg.priorityLeagues.includes(c.leagueId) ? 0 : 1);
   return agree(a) - agree(b) || conf(a) - conf(b) || pri(a) - pri(b) || (a.dataGaps ?? 0) - (b.dataGaps ?? 0) || a.kickoffAt.getTime() - b.kickoffAt.getTime() || a.fixtureId - b.fixtureId;
 }
@@ -189,7 +225,10 @@ export interface LockedSlot {
 export function isFeaturedEligible(c: FeaturedCandidate, cfg: FeaturedConfig = FEATURED_V1): boolean {
   if (!cfg.allowOverUnder && c.market === 'OVER_UNDER') return false;
   if (cfg.excludedLeagues.includes(c.leagueId)) return false;
-  if (cfg.pool === 'AI') return c.engine === 'hybrid-ai-v1' && (c.aiConfidence === 'MEDIUM' || c.aiConfidence === 'HIGH');
+  if (cfg.pool === 'AI') {
+    const conf = confidenceFor(c, cfg);
+    return c.engine === 'hybrid-ai-v1' && (conf === 'MEDIUM' || conf === 'HIGH');
+  }
   return c.gateEnabled && c.distribution != null && fairProbability(c.distribution) >= cfg.minFairWin;
 }
 
