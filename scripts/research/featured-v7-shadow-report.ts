@@ -28,8 +28,13 @@ const MIN_PICKS = 60;
 const MAX_DAYS = 28;
 const MIN_LEAD = 0.05;
 const H2_FROM = '2026-11-30T07:00:00Z'; // the 30 Nov 2026 14:00 Thai pick run
+/**
+ * The first pick day counted. v7 went live at about 16:00 Thai on 3 Dec 2026, after ai-v6 had chosen that day's list,
+ * so its 3 Dec list (if any) saw fewer matches and is left out.
+ */
+const REVIEW_FROM = '2026-12-04';
 
-const first = (await db.query<{ d: string | null }>(`select min(football_date)::text d from featured_selections where version = 'featured-ai-v7'`)).rows[0]?.d ?? null;
+const first = (await db.query<{ d: string | null }>(`select min(football_date)::text d from featured_selections where version = 'featured-ai-v7' and football_date >= $1::date`, [REVIEW_FROM])).rows[0]?.d ?? null;
 if (!first) {
   console.log('featured-ai-v7 has no list yet: nothing to review.');
   process.exit(0);
