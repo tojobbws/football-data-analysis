@@ -89,7 +89,7 @@ for (const r of rows) {
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 console.log(`Hybrid AI DAILY decisions, prompt v${fromVersion} and later.`);
-console.log('O/U was shadow in v1.8–v1.9 (ADR 0019) and is published again from v2.0 (ADR 0020); AH is published (national teams were shadow on 15 Nov 2026 only). Before v1.8 all were published.\n');
+console.log('O/U was shadow in v1.8–v1.9 (ADR 0019), published in v2.0–v2.1.1 (ADR 0020) and is shadow again from 2026-12-03 (ADR 0030); AH is published (national teams were shadow on 15 Nov 2026 only). Before v1.8 all were published.\n');
 console.table(
   [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([group, t]) => {
     const hit = t.weight ? t.hits / t.weight : null;
