@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_CONFIGS, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
+import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_CONFIGS, FORM_GAP_MAX, pointsPerGame, underdogNotAhead, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
 
 const at = (h: number) => new Date(Date.UTC(2026, 9, 17, h));
 const pick = (fixtureId: number, leagueId: number, supportScore: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate => ({
@@ -231,6 +231,52 @@ describe('featured-ai-v6 (ADR 0029)', () => {
     expect(rest).toEqual(rest5);
     expect([version, confidenceFrom, v5, c5]).toEqual(['featured-ai-v6', 'MAJORITY', 'featured-ai-v5', undefined]);
     expect(FEATURED_CONFIGS['featured-ai-v6']).toBe(FEATURED_AI_V6);
+  });
+});
+
+describe('featured-ai-v7, shadow (ADR 0031)', () => {
+  const ai = (fixtureId: number, leagueId: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate =>
+    pick(fixtureId, leagueId, 0, { supportScore: null, distribution: null, engine: 'hybrid-ai-v1', aiConfidence: 'MEDIUM', voteConfidence: 'MEDIUM', dataGaps: 2, market: 'ASIAN_HANDICAP', voteAgree: 3, line: 0.25, formGap5: 0, ...over });
+
+  it('pointsPerGame: (3 W + D) / matches of the last 5, null without matches', () => {
+    expect(pointsPerGame({ wins: 3, draws: 1, matches: 5 })).toBeCloseTo(2);
+    expect(pointsPerGame({ wins: 0, draws: 0, matches: 0 })).toBeNull();
+    expect(pointsPerGame({ wins: 1, draws: null, matches: 5 })).toBeNull();
+    expect(pointsPerGame(null)).toBeNull();
+  });
+
+  it('the gate: handicap, line >= 0, form lead of at most 0.6 points per game; missing figures are out', () => {
+    expect(FORM_GAP_MAX).toBe(0.6);
+    expect(underdogNotAhead({ market: 'ASIAN_HANDICAP', line: 0.75, formGap5: -1.2 })).toBe(true);
+    expect(underdogNotAhead({ market: 'ASIAN_HANDICAP', line: 0, formGap5: 0.6 })).toBe(true); // level, lead exactly 0.6
+    expect(underdogNotAhead({ market: 'ASIAN_HANDICAP', line: 0.5, formGap5: 2.2 - 1.6 })).toBe(true); // 0.6000000000000001
+    expect(underdogNotAhead({ market: 'ASIAN_HANDICAP', line: 0.5, formGap5: 0.8 })).toBe(false); // ahead on form
+    expect(underdogNotAhead({ market: 'ASIAN_HANDICAP', line: -0.25, formGap5: -1 })).toBe(false); // giving goals
+    expect(underdogNotAhead({ market: 'OVER_UNDER', line: 2.5, formGap5: 0 })).toBe(false);
+    expect(underdogNotAhead({ market: 'ASIAN_HANDICAP', line: null, formGap5: 0 })).toBe(false);
+    expect(underdogNotAhead({ market: 'ASIAN_HANDICAP', line: 0.5, formGap5: null })).toBe(false);
+  });
+
+  it('is ai-v6 plus the gate: the gate only removes, the order of what is left is ai-v6s', () => {
+    const fav = ai(1, 39, { line: -0.75, voteAgree: 3 });
+    const ahead = ai(2, 39, { formGap5: 1, voteAgree: 3 });
+    const dogA = ai(3, 140, { voteAgree: 2 });
+    const dogB = ai(4, 88, { voteAgree: 3 });
+    const low = ai(5, 39, { voteConfidence: 'LOW' });
+    expect(ids(reserveFeatured([fav, ahead, dogA, dogB, low], [], FEATURED_AI_V6))).toEqual([1, 2, 4, 3]);
+    expect(ids(reserveFeatured([fav, ahead, dogA, dogB, low], [], FEATURED_AI_V7))).toEqual([4, 3]);
+    for (const c of [dogA, dogB]) expect(isFeaturedEligible(c, FEATURED_AI_V7)).toBe(isFeaturedEligible(c, FEATURED_AI_V6));
+    expect(ids(reserveFeatured([1, 2, 3, 4, 5, 6].map((i) => ai(i, 81)), [], FEATURED_AI_V7))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('is a shadow, chosen-once version the job knows by name; the rest is ai-v6', () => {
+    const { version, gate, shadow, allowOverUnder, ...rest } = FEATURED_AI_V7;
+    const { version: v6, gate: g6, shadow: s6, allowOverUnder: o6, ...rest6 } = FEATURED_AI_V6;
+    expect(rest).toEqual(rest6);
+    expect([version, gate, shadow, allowOverUnder]).toEqual(['featured-ai-v7', 'UNDERDOG_NOT_AHEAD', true, false]);
+    expect([v6, g6, s6]).toEqual(['featured-ai-v6', undefined, undefined]);
+    expect(FEATURED_CONFIGS['featured-ai-v7']).toBe(FEATURED_AI_V7);
+    expect(FEATURED_AI_V7.choose).toBe('ONCE');
   });
 });
 

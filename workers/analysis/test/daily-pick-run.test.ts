@@ -11,7 +11,8 @@ import { Repository, type JobContext } from '@fp/database';
 import { ApiFootball, ApiFootballClient } from '@fp/football';
 import { createLogger, type Env } from '@fp/shared';
 import { createTestDb } from '../../../packages/database/test/helpers.js';
-import { featuredOnceJob } from '../src/featured-once-job.js';
+import { featuredOnceJob, formGap5 } from '../src/featured-once-job.js';
+import { FEATURED_AI_V7 } from '@fp/analysis';
 import { hybridJob } from '../src/hybrid-job.js';
 import { publishJob } from '../src/publish-job.js';
 
@@ -234,9 +235,32 @@ describe('daily pick run', () => {
     await q(`insert into featured_selections (football_date, version, fixture_id, league_id, phase, rank, first_reserved_at, first_rank)
              values ('2027-01-06', 'featured-ai-v3', 603, 39, 'RESERVED', 1, now(), 1)`);
 
-    // control: without the earlier version's list, the same run lists 603 under ai-v6
+    // control: without the earlier version's list, the same run lists 603 under ai-v6; a shadow ai-v7 list of the same
+    // day does not block it (ADR 0031)
     await q(`delete from featured_selections where version = 'featured-ai-v3' and football_date = '2027-01-06'`);
+    await q(`insert into featured_selections (football_date, version, fixture_id, league_id, phase, rank, first_reserved_at, first_rank)
+             values ('2027-01-06', 'featured-ai-v7', 603, 39, 'RESERVED', 1, now(), 1)`);
     expect(await featuredOnceJob(ctx)).toBeGreaterThan(0);
     expect(await q(`select fixture_id::int from featured_selections where version = 'featured-ai-v6' and football_date = '2027-01-06' and rank = 1`)).toEqual([{ fixture_id: 603 }]);
+    await q(`delete from featured_selections where version = 'featured-ai-v7' and football_date = '2027-01-06'`);
+  });
+
+  it('featured-ai-v7 shadow (ADR 0031): chooses its own list after ai-v6, never blocked by it; no form figures, no list', async () => {
+    at('2027-01-06T14:40');
+    // ai-v6 has listed 2027-01-06 (above); v7 still runs. 603's newest pick has no Hybrid AI decision, so no form gap: out
+    expect(await featuredOnceJob(ctx, { config: FEATURED_AI_V7 })).toBe(0);
+    expect(await q(`select 1 from featured_selections where version = 'featured-ai-v7'`)).toEqual([]);
+    // the 2027-01-05 picks' decisions carry last_5 with no matches in this database: no figure, so none passes the gate
+    const [r] = await q<{ n: number }>(`select count(*)::int n from hybrid_decisions where input->'home_team'->'last_5' is not null`);
+    expect(r!.n).toBeGreaterThan(0);
+  });
+
+  it('formGap5: the picked side minus the opponent, from the input last 5', () => {
+    const l5 = (w: number, d: number, m = 5) => ({ wins: w, draws: d, matches: m });
+    expect(formGap5({ selection: 'HOME', homeLast5: l5(3, 1), awayLast5: l5(1, 1) })).toBeCloseTo(2 - 0.8);
+    expect(formGap5({ selection: 'AWAY', homeLast5: l5(3, 1), awayLast5: l5(1, 1) })).toBeCloseTo(0.8 - 2);
+    expect(formGap5({ selection: 'OVER', homeLast5: l5(3, 1), awayLast5: l5(1, 1) })).toBeNull();
+    expect(formGap5({ selection: 'HOME', homeLast5: l5(0, 0, 0), awayLast5: l5(1, 1) })).toBeNull();
+    expect(formGap5({ selection: 'HOME', homeLast5: null, awayLast5: l5(1, 1) })).toBeNull();
   });
 });

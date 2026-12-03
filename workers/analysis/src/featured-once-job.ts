@@ -9,7 +9,7 @@
  * statement: listed matches CONFIRMED with their rank, every other published match SKIPPED. It never changes after.
  * A day with no qualifying pick has no list (no rows) and is looked at again until LIST_LATEST_HOUR.
  */
-import { DAILY_MIN_MINUTES, FEATURED_AI_V6, FEATURED_CONFIGS, majorityConfidence, reserveFeatured, type FeaturedCandidate, type FeaturedConfig } from '@fp/analysis';
+import { DAILY_MIN_MINUTES, FEATURED_AI_V6, FEATURED_CONFIGS, majorityConfidence, pointsPerGame, reserveFeatured, type FeaturedCandidate, type FeaturedConfig } from '@fp/analysis';
 import { runJob, type JobContext } from '@fp/database';
 import { addHours, PICK_RUN_CUTOFF_HOUR, PICK_RUN_HOUR, pickDay } from '@fp/shared';
 
@@ -21,12 +21,21 @@ export interface FeaturedOnceOptions {
   config?: FeaturedConfig;
 }
 
+/** Points per game over the last 5, picked side minus opponent, from the decision input (featured-ai-v7 gate, ADR 0031). */
+export function formGap5(m: { selection: string | null; homeLast5: Parameters<typeof pointsPerGame>[0]; awayLast5: Parameters<typeof pointsPerGame>[0] }): number | null {
+  if (m.selection !== 'HOME' && m.selection !== 'AWAY') return null;
+  const home = pointsPerGame(m.homeLast5), away = pointsPerGame(m.awayLast5);
+  if (home == null || away == null) return null;
+  return m.selection === 'HOME' ? home - away : away - home;
+}
+
 const confidenceOf = (s: string | null) => (s === 'STRONG' ? 'HIGH' : s === 'MEDIUM' ? 'MEDIUM' : s === 'LEAN' ? 'LOW' : null);
 
 export function featuredOnceJob(ctx: JobContext, opts: FeaturedOnceOptions = {}) {
   const cfg = opts.config ?? FEATURED_AI_V6;
   const leagues = ctx.env.TRACKED_LEAGUES;
-  const onceVersions = Object.values(FEATURED_CONFIGS).filter((c) => c.choose === 'ONCE').map((c) => c.version);
+  // a visible list blocks the other visible versions on its day (the switch day); a shadow list (ADR 0031) only itself
+  const onceVersions = cfg.shadow ? [cfg.version] : Object.values(FEATURED_CONFIGS).filter((c) => c.choose === 'ONCE' && !c.shadow).map((c) => c.version);
   if (!onceVersions.includes(cfg.version)) onceVersions.push(cfg.version);
   return runJob(ctx, 'featured', { version: cfg.version }, async () => {
     const now = opts.now ?? new Date();
@@ -52,7 +61,7 @@ export function featuredOnceJob(ctx: JobContext, opts: FeaturedOnceOptions = {})
     const ahead = [...published.values()].filter((m) => m.kickoffAt > now);
     const candidates: FeaturedCandidate[] = ahead
       .filter((m) => m.kind === 'SIGNAL')
-      .map((m) => ({ predictionId: m.predictionId!, fixtureId: m.fixtureId, leagueId: m.leagueId, kickoffAt: m.kickoffAt, supportScore: null, distribution: null, gateEnabled: true, market: m.market ?? undefined, marketProbability: m.marketProbability, engine: m.engine, aiConfidence: confidenceOf(m.signalStrength), voteConfidence: majorityConfidence(m.voteConfidence), dataGaps: m.dataGaps ?? 0, voteAgree: m.voteAgree }));
+      .map((m) => ({ predictionId: m.predictionId!, fixtureId: m.fixtureId, leagueId: m.leagueId, kickoffAt: m.kickoffAt, supportScore: null, distribution: null, gateEnabled: true, market: m.market ?? undefined, marketProbability: m.marketProbability, engine: m.engine, aiConfidence: confidenceOf(m.signalStrength), voteConfidence: majorityConfidence(m.voteConfidence), dataGaps: m.dataGaps ?? 0, voteAgree: m.voteAgree, line: m.line, formGap5: formGap5(m) }));
     const listed = reserveFeatured(candidates, [], cfg);
     if (!listed.length) {
       ctx.log.info('featured: no qualifying pick, the day has no list', { date: day.date, version: cfg.version });

@@ -4,6 +4,13 @@ import { chunk, LIVE_STATUSES } from '@fp/shared';
 import type { Db, Queryable } from './db.js';
 import { insertReturning, insertRows, toParam, writeRows, type Row } from './upsert.js';
 
+/** A team's last 5 in the Hybrid AI input (the fields the featured-ai-v7 gate reads). */
+export interface Last5Row {
+  wins?: number | null;
+  draws?: number | null;
+  matches?: number | null;
+}
+
 /** An unchanged odds quote is stored again only this often (see insertOddsHistory). */
 export const ODDS_HEARTBEAT_HOURS = 6;
 /** No job runs this long (the longest, tune, took 38 minutes): a RUNNING row older than this was killed. */
@@ -1946,10 +1953,10 @@ export class Repository {
   async featuredDayMatches(leagueIds: number[], from: string, to: string) {
     const res = await this.db.query<Record<string, unknown>>(
       `select f.id as fixture_id, f.league_id, f.kickoff_at, p.id as prediction_id, p.publish_round, p.kind, p.model_distribution, p.market, p.model_probability, p.market_probability, c.support_score,
-              p.decision_rule_version, p.signal_strength, h.data_gaps, h.vote_agree, h.vote_high, h.vote_medium
+              p.decision_rule_version, p.signal_strength, p.selection, p.line, h.data_gaps, h.vote_agree, h.vote_high, h.vote_medium, h.home_last5, h.away_last5
          from fixtures f
          left join lateral (
-           select id, publish_round, kind, model_distribution, candidate_id, market, model_probability, market_probability, decision_rule_version, signal_strength, published_at from analysis_predictions
+           select id, publish_round, kind, model_distribution, candidate_id, market, model_probability, market_probability, decision_rule_version, signal_strength, selection, line, published_at from analysis_predictions
             where fixture_id = f.id order by (publish_round = 'LINEUP') desc, published_at desc limit 1
          ) p on true
          left join analysis_candidates c on c.id = p.candidate_id
@@ -1959,7 +1966,9 @@ export class Repository {
                   case when votes is null then null else (select count(*) from jsonb_array_elements(votes) v where v->>'side' = hybrid_decisions.side) end as vote_agree,
                   -- of those, how many stated HIGH, and MEDIUM or HIGH (majority confidence, featured-ai-v6, ADR 0029)
                   case when votes is null then null else (select count(*) from jsonb_array_elements(votes) v where v->>'side' = hybrid_decisions.side and v->>'confidence' = 'HIGH') end as vote_high,
-                  case when votes is null then null else (select count(*) from jsonb_array_elements(votes) v where v->>'side' = hybrid_decisions.side and v->>'confidence' in ('MEDIUM', 'HIGH')) end as vote_medium
+                  case when votes is null then null else (select count(*) from jsonb_array_elements(votes) v where v->>'side' = hybrid_decisions.side and v->>'confidence' in ('MEDIUM', 'HIGH')) end as vote_medium,
+                  -- each side's last 5 as the AI saw it (featured-ai-v7 gate, ADR 0031)
+                  input->'home_team'->'last_5' as home_last5, input->'away_team'->'last_5' as away_last5
              from hybrid_decisions
             where fixture_id = f.id and publish_round = p.publish_round and engine_version = p.decision_rule_version and status = 'OK' and decided_at <= p.published_at
             order by decided_at desc, id desc limit 1
@@ -1986,6 +1995,11 @@ export class Repository {
       voteAgree: r.vote_agree == null ? null : Number(r.vote_agree),
       /** answers on the decision's side that stated HIGH, and MEDIUM or HIGH; null before prompt v1.6 */
       voteConfidence: r.vote_agree == null ? null : { high: Number(r.vote_high ?? 0), mediumOrHigh: Number(r.vote_medium ?? 0) },
+      selection: r.selection == null ? null : String(r.selection),
+      line: r.line == null ? null : Number(r.line),
+      /** the decision input's `last_5` of each side (featured-ai-v7 gate, ADR 0031); null for a rules pick */
+      homeLast5: (r.home_last5 == null ? null : parseJson(r.home_last5)) as Last5Row | null,
+      awayLast5: (r.away_last5 == null ? null : parseJson(r.away_last5)) as Last5Row | null,
     }));
   }
 

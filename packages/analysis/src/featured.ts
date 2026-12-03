@@ -44,6 +44,34 @@ export interface FeaturedConfig {
    * the three answers on the pick's side stated (majorityConfidence); a pick without votes falls back to STORED.
    */
   confidenceFrom?: 'STORED' | 'MAJORITY';
+  /**
+   * AI pool: a code gate on top of the floor (featured-ai-v7, ADR 0031). UNDERDOG_NOT_AHEAD: a handicap pick on the side
+   * getting goals or level (line >= 0) whose points per game over the last 5 are at most FORM_GAP_MAX above the
+   * opponent's; a pick without that figure is out.
+   */
+  gate?: 'UNDERDOG_NOT_AHEAD';
+  /**
+   * A shadow list (featured-ai-v7, ADR 0031): chosen and stored like any chosen-once list, admin only, never shown to
+   * visitors. It neither blocks nor is blocked by the visible list of the same pick day.
+   */
+  shadow?: boolean;
+}
+
+/** ADR 0031: the largest lead in points per game over the last 5 (picked side minus opponent) the v7 gate lets through. */
+export const FORM_GAP_MAX = 0.6;
+
+/** Points per game over a team's last 5 matches in the Hybrid AI input (`last_5`); null without matches. */
+export function pointsPerGame(last5: { wins?: number | null; draws?: number | null; matches?: number | null } | null | undefined): number | null {
+  if (!last5 || !last5.matches || last5.wins == null || last5.draws == null) return null;
+  return (3 * last5.wins + last5.draws) / last5.matches;
+}
+
+/** The featured-ai-v7 gate (ADR 0031), pre-registered on 2026-12-03 from scripts/research/featured-miss-drivers.ts. */
+export function underdogNotAhead(c: Pick<FeaturedCandidate, 'market' | 'line' | 'formGap5'>): boolean {
+  if (c.market !== 'ASIAN_HANDICAP') return false;
+  if (c.line == null || c.line < 0) return false;
+  if (c.formGap5 == null) return false;
+  return c.formGap5 <= FORM_GAP_MAX + 1e-9;
 }
 
 /** The AI's confidence in the evidence, as stored on its published pick (STRONG = HIGH, MEDIUM, LEAN = LOW). */
@@ -159,9 +187,23 @@ export const FEATURED_AI_V6: FeaturedConfig = {
   confidenceFrom: 'MAJORITY',
 };
 
+/**
+ * ADR 0031, SHADOW ONLY: ai-v6 plus one code gate, UNDERDOG_NOT_AHEAD (handicap only, the picked side gets goals or is
+ * level, and leads the opponent by at most 0.6 points per game over the last 5). Floor, scope, order and the 5-a-day
+ * cap are ai-v6's; Over/Under is out. Stored next to ai-v6 for the pre-registered comparison (review at 60 settled
+ * v7 picks or 4 weeks); visitors keep seeing ai-v6.
+ */
+export const FEATURED_AI_V7: FeaturedConfig = {
+  ...FEATURED_AI_V6,
+  version: 'featured-ai-v7',
+  allowOverUnder: false,
+  gate: 'UNDERDOG_NOT_AHEAD',
+  shadow: true,
+};
+
 /** Every version by name, for the report and the job that chooses a pick day's list. */
 export const FEATURED_CONFIGS: Readonly<Record<string, FeaturedConfig>> = Object.fromEntries(
-  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6].map((c) => [c.version, c]),
+  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7].map((c) => [c.version, c]),
 );
 
 /** The current pick of a match not locked yet. */
@@ -186,6 +228,10 @@ export interface FeaturedCandidate {
   /** the pick's market passes the league's tuning gate */
   gateEnabled: boolean;
   market?: string;
+  /** pool AI, featured-ai-v7 gate: the pick's own line (negative = giving goals) */
+  line?: number | null;
+  /** pool AI, featured-ai-v7 gate: points per game over the last 5, picked side minus opponent (null without both figures) */
+  formGap5?: number | null;
   modelProbability?: number | null;
   marketProbability?: number | null;
 }
@@ -227,6 +273,7 @@ export function isFeaturedEligible(c: FeaturedCandidate, cfg: FeaturedConfig = F
   if (cfg.excludedLeagues.includes(c.leagueId)) return false;
   if (cfg.pool === 'AI') {
     const conf = confidenceFor(c, cfg);
+    if (cfg.gate === 'UNDERDOG_NOT_AHEAD' && !underdogNotAhead(c)) return false;
     return c.engine === 'hybrid-ai-v1' && (conf === 'MEDIUM' || conf === 'HIGH');
   }
   return c.gateEnabled && c.distribution != null && fairProbability(c.distribution) >= cfg.minFairWin;
