@@ -26,6 +26,9 @@ import {
   HYBRID_SYSTEM_PROMPT_V211,
   prepareHybridInputV211,
   validateHybridOutputV211,
+  COMPARISON_GUIDE_V211,
+  SYMMETRIC_COMPARISON_RULE_V211,
+  MARKET_MOVEMENT_RULE_V211,
 } from '../src/index.js';
 
 const match = (date: string, venue: 'HOME' | 'AWAY', score: string, xgFor: number | null, xgAgainst: number | null, np?: [number | null, number | null]) => ({
@@ -280,5 +283,119 @@ describe('v2.1.1', () => {
     expect(HYBRID_SYSTEM_PROMPT_V211).toContain(PLAIN_WORDS_RULE_V211);
     expect(HYBRID_SYSTEM_PROMPT_V21).not.toContain(PLAIN_WORDS_RULE_V211);
     expect(HYBRID_SYSTEM_PROMPT_V211.length).toBeGreaterThan(HYBRID_SYSTEM_PROMPT_V21.length);
+  });
+});
+
+describe('v2.1.1 revision of 3 Dec 2026 (withComparisonV211)', () => {
+  const vsMatch = (date: string, score: string, xgf: number, xga: number, line: number) => {
+    const [gf, ga] = score.split('-').map(Number) as [number, number];
+    return { ...match(date, 'HOME', score, xgf, xga), closing_handicap_line_for_team: line, goal_diff_vs_closing_line: Math.round((gf - ga + line) * 100) / 100, xg_diff_vs_closing_line: Math.round((xgf - xga + line) * 100) / 100 };
+  };
+  const vs = (matches: number, gd: number, xg: number) => ({ matches, goal_diff_vs_closing_line_avg: gd, xg_diff_vs_closing_line_avg: xg });
+  const rich = (): Record<string, any> => {
+    const x = input() as Record<string, any>;
+    x.prediction_timestamp_utc = '2026-11-16T07:00:00.000Z';
+    // home: one blow-out loss against the line drives the average, not the median
+    x.home_team.recent_matches = [vsMatch('2026-11-13', '0-5', 0.4, 2.9, -0.5), vsMatch('2026-11-09', '2-1', 1.6, 1.1, -0.5), vsMatch('2026-11-05', '2-0', 1.9, 0.7, -0.75)];
+    x.home_team.last_5 = { ...x.home_team.last_5, vs_closing_market: vs(3, -1.25, -0.65) };
+    x.home_team.last_10 = { ...x.home_team.last_10, vs_closing_market: vs(3, -1.25, -0.65) };
+    x.home_team.starters_workload = { regular_starters: 11, last_7_days: { matches: 2, matches_with_complete_minutes: 2 }, avg_minutes_last_7_days: 161 };
+    x.away_team.recent_matches = [vsMatch('2026-11-13', '0-3', 0.5, 2.2, 0.75), vsMatch('2026-11-08', '1-2', 0.9, 1.3, 0.5)];
+    x.away_team.last_5 = { ...x.away_team.last_5, vs_closing_market: vs(2, -1.38, -0.53) };
+    x.away_team.last_10 = { ...x.away_team.last_10, vs_closing_market: vs(2, -1.38, -0.53) };
+    x.away_team.starters_workload = { regular_starters: 10, last_7_days: { matches: 1, matches_with_complete_minutes: 1 }, avg_minutes_last_7_days: 88 };
+    x.api_football_prediction = { collected_at_utc: '2026-11-16T06:00:00.000Z', percent_home: 63.7, predicted_winner: 'Canada' };
+    x.data_quality.missing.push('no API-Football prediction stored');
+    return x;
+  };
+
+  it('drops api_football_prediction (and its missing-data note) from what the AI sees', () => {
+    const out = prepareHybridInputV211(rich()).input as Record<string, any>;
+    expect('api_football_prediction' in out).toBe(false);
+    expect(out.data_quality.missing).toEqual(['no xG for 1 recent matches']);
+    expect(JSON.stringify(out)).not.toContain('api_football');
+  });
+
+  it('adds the median and beat/missed counts to each window vs_closing_market, keeping the averages', () => {
+    const t = prepareHybridInputV211(rich()).input.home_team as Record<string, any>;
+    // per match vs the line: -5.5, 0.5, 1.25
+    expect(t.last_5.vs_closing_market).toEqual({
+      matches: 3,
+      goal_diff_vs_closing_line_avg: -1.25,
+      xg_diff_vs_closing_line_avg: -0.65,
+      goal_diff_vs_closing_line_median: 0.5,
+      beat_closing_line: 2,
+      missed_closing_line: 1,
+      xg_matches: 3,
+    });
+    expect(t.last_10.vs_closing_market.goal_diff_vs_closing_line_median).toBe(0.5);
+  });
+
+  it('puts both teams\' vs_closing_market and 7-day workload side by side in comparison', () => {
+    const c = prepareHybridInputV211(rich()).input.comparison as Record<string, any>;
+    // away per match vs the line: -2.25, -0.5 -> median -1.375, rounded -1.37
+    expect(c.last_5.vs_closing_market).toEqual({
+      goal_diff_vs_closing_line_median: { home: 0.5, away: -1.37, gap_home_minus_away: 1.87, home_matches: 3, away_matches: 2 },
+      xg_diff_vs_closing_line_avg: { home: -0.65, away: -0.53, gap_home_minus_away: -0.12, home_matches: 3, away_matches: 2 },
+    });
+    // the v2.1 comparison values stay
+    expect(c.last_5.xg_for_avg).toBeDefined();
+    expect(c.rest_days).toEqual({ home: 3.1, away: 2.6, gap_home_minus_away: 0.5 });
+    expect(c.matches_last_7_days).toEqual({ home: 2, away: 1, gap_home_minus_away: 1 });
+    expect(c.avg_starter_minutes_last_7_days).toEqual({
+      home: 161,
+      away: 88,
+      gap_home_minus_away: 73,
+      home_regular_starters: 11,
+      away_regular_starters: 10,
+      home_matches_with_complete_minutes: 2,
+      away_matches_with_complete_minutes: 1,
+    });
+  });
+
+  it('an input without v2.0 context gets no vs_closing_market or workload entries (nothing invented)', () => {
+    const c = prepareHybridInputV211({ ...input(), prediction_timestamp_utc: '2026-11-16T07:00:00.000Z' }).input.comparison as Record<string, any>;
+    expect(c.last_5.vs_closing_market).toBeUndefined();
+    expect('matches_last_7_days' in c).toBe(false);
+  });
+
+  it('enforceCutoffV211 still runs first: a late match is not in the median, a late API prediction is warned and dropped', () => {
+    const x = rich();
+    x.home_team.recent_matches.unshift(vsMatch('2026-11-17', '9-0', 5, 0, -0.5));
+    x.api_football_prediction.collected_at_utc = '2026-11-16T09:00:00.000Z';
+    const p = prepareHybridInputV211(x);
+    expect(p.cutoffWarnings).toEqual(['home_team: 1 recent matches dated after the decision time removed', 'api_football_prediction: collected after the decision time, removed']);
+    expect((p.input.home_team as Record<string, any>).last_5.vs_closing_market.goal_diff_vs_closing_line_median).toBe(0.5);
+    expect('api_football_prediction' in p.input).toBe(false);
+    expect((p.input.data_quality as Record<string, unknown>).cutoff_warnings).toEqual(p.cutoffWarnings);
+  });
+
+  it('does not change the given input', () => {
+    const before = rich();
+    const copy = structuredClone(before);
+    prepareHybridInputV211(before);
+    expect(before).toEqual(copy);
+  });
+
+  it('the number guard accepts the new fields and still rejects a number not in the input', () => {
+    const agg = prepareHybridInputV211(rich()).input;
+    const ok = answer('ค่ากลางผลต่างประตูเทียบราคาตลาดก่อนเตะ 0.5 ใน 3 นัด ส่วนกัวเตมาลา -1.37 ใน 2 นัด ห่าง 1.87 และลงเล่น 2 นัดใน 7 วัน ตัวจริง 11 คนลงสนามรวม 161 นาทีต่อคน เทียบ 88 นาที ห่าง 73');
+    expect(validateHybridOutputV211(ok, agg, options)).toMatchObject({ ok: true, violations: [] });
+    expect(validateHybridOutputV211(answer('ค่ากลาง 0.62 ใน 3 นัด'), agg, options).violations).toEqual(['number not in input: 0.62']);
+    // the API prediction's 63.7 is no longer in the input, so it cannot be quoted
+    expect(validateHybridOutputV211(answer('สำนักข้อมูลให้เจ้าบ้าน 63.7'), agg, options).violations).toEqual(['number not in input: 63.7']);
+  });
+
+  it('prompt: no api_football_prediction guide, the comparison guide and both owner rules are in', () => {
+    expect(HYBRID_SYSTEM_PROMPT).toContain('- api_football_prediction:');
+    expect(HYBRID_SYSTEM_PROMPT_V211).not.toContain('api_football_prediction');
+    expect(HYBRID_SYSTEM_PROMPT_V211).toContain(COMPARISON_GUIDE_V211);
+    expect(HYBRID_SYSTEM_PROMPT_V211).toContain(SYMMETRIC_COMPARISON_RULE_V211);
+    expect(HYBRID_SYSTEM_PROMPT_V211).toContain(MARKET_MOVEMENT_RULE_V211);
+    const rulesAt = HYBRID_SYSTEM_PROMPT_V211.indexOf('\n\nOutput rules:\n');
+    expect(HYBRID_SYSTEM_PROMPT_V211.indexOf(COMPARISON_GUIDE_V211)).toBeLessThan(rulesAt);
+    expect(HYBRID_SYSTEM_PROMPT_V211.indexOf(MARKET_MOVEMENT_RULE_V211)).toBeGreaterThan(rulesAt);
+    // v2.1 (dry-run record) is not touched
+    expect(HYBRID_SYSTEM_PROMPT_V21).toContain('- api_football_prediction:');
   });
 });

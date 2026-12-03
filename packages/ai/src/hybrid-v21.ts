@@ -186,11 +186,26 @@ export const COUNTS_GUIDE_V211 =
 export const PLAIN_WORDS_RULE_V211 =
   '- Readers are ordinary football fans, not analysts. In every Thai text field never write Elo, npxG, xPTS, goals_prevented, closing line, no-vig or any input field name, and never quote a rating number. Say what the value means in plain Thai instead: Elo ratings → ความแข็งแกร่งของทีมจากผลงานที่ผ่านมา (for example ทีมที่แข็งแกร่งกว่าจากผลงานที่ผ่านมา, คู่แข่งที่เจอมาแข็งกว่า); xPTS → แต้มที่ควรได้จากโอกาสที่สร้าง; goals_prevented → ผู้รักษาประตูเซฟได้เกินคาด; the closing line → ราคาตลาดก่อนเตะ. xG may stay as xG, explained in the same sentence the first time (คุณภาพโอกาสยิง).';
 
+/** The v2.0 guide line that went with api_football_prediction (removed from the v2.1.1 input on 3 Dec 2026). */
+const API_PREDICTION_GUIDE_LINE = /\n- api_football_prediction:[^\n]*/;
+
+/** v2.1.1 revision of 3 Dec 2026 (owner): the fields withComparisonV211 adds. */
+export const COMPARISON_GUIDE_V211 = `Added in comparison (v2.1.1): each window's vs_closing_market also carries goal_diff_vs_closing_line_median (the middle value, so one big result does not drive it), beat_closing_line and missed_closing_line (matches above and below 0) and xg_matches; comparison.last_10 / comparison.last_5 .vs_closing_market put both teams' median and xG average against the closing line side by side with the gap; comparison.matches_last_7_days and comparison.avg_starter_minutes_last_7_days (the regular starters' average minutes) put both teams' workload in the 7 days before kickoff next to rest_days.`;
+
+/** The owner's rule of 3 Dec 2026: a team's figure is read against the opponent's. */
+export const SYMMETRIC_COMPARISON_RULE_V211 =
+  '- Symmetric comparison: whenever you cite vs_closing_market, rest days or workload for one team, also weigh the opponent\'s figure for the same window in comparison. Never cite one team\'s weak record against the closing line, short rest or heavy load as a reason against it while the opponent\'s figure is as weak or weaker; prefer the median and the beat/missed counts over the average, which one blow-out can drive.';
+
+/** The owner's rule of 3 Dec 2026 (Real Sociedad v Real Madrid, 2 Dec): a move against a side is not support for it. */
+export const MARKET_MOVEMENT_RULE_V211 =
+  '- Market movement: never cite a handicap line or a win chance that moved against a side as evidence for backing that side (for example the underdog\'s line growing from +1.25 to +1.5 while the favourite\'s win chance rose means the market moved toward the favourite). Say that the market moved toward the other side, and back the side the market moved away from only when independent match evidence clearly outweighs the move.';
+
 /** v2.1 plus the sample-count rule (after the no-calculation rule), where the counts are, and the plain-words rule. */
 export function buildHybridSystemPromptV211(base: string = HYBRID_SYSTEM_PROMPT): string {
-  const v21 = buildHybridSystemPromptV21(base);
+  if (!API_PREDICTION_GUIDE_LINE.test(base)) throw new Error('v2.0 prompt layout changed: api_football_prediction guide line not found');
+  const v21 = buildHybridSystemPromptV21(base.replace(API_PREDICTION_GUIDE_LINE, ''));
   if (!v21.includes(NO_CALCULATION_RULE_V21)) throw new Error('v2.1 prompt layout changed');
-  return `${v21.replace(NO_CALCULATION_RULE_V21, `${NO_CALCULATION_RULE_V21}\n\n${AVERAGE_COUNT_RULE_V211}\n\n${COUNTS_GUIDE_V211}`)}\n${PLAIN_WORDS_RULE_V211}`;
+  return `${v21.replace(NO_CALCULATION_RULE_V21, `${NO_CALCULATION_RULE_V21}\n\n${AVERAGE_COUNT_RULE_V211}\n\n${COUNTS_GUIDE_V211}\n\n${COMPARISON_GUIDE_V211}`)}\n${PLAIN_WORDS_RULE_V211}\n${SYMMETRIC_COMPARISON_RULE_V211}\n${MARKET_MOVEMENT_RULE_V211}`;
 }
 export const HYBRID_SYSTEM_PROMPT_V211 = buildHybridSystemPromptV211();
 
@@ -257,7 +272,84 @@ export function enforceCutoffV211(input: Record<string, unknown>): { input: Reco
 /** The v2.1.1 input: the cut-off check, then the aggregates (computed only from what passed the check). */
 export function prepareHybridInputV211(input: Record<string, unknown>): { input: Record<string, unknown>; cutoffWarnings: string[] } {
   const c = enforceCutoffV211(input);
-  return { input: withAggregatesV21(c.input), cutoffWarnings: c.warnings };
+  return { input: withComparisonV211(withAggregatesV21(c.input)), cutoffWarnings: c.warnings };
+}
+
+const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return r2(s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2);
+};
+
+/**
+ * v2.1.1 revision of 3 Dec 2026 (owner): applied after withAggregatesV21, so the v2.0 baseline (the rollback) and the
+ * v2.1 dry-run record do not change.
+ *  1. api_football_prediction is no longer sent: a third party's public formula the market has already seen
+ *  2. each window's vs_closing_market also carries the median goal difference against the closing line and how many
+ *     matches beat or missed it (one blow-out no longer drives the figure), and comparison puts both teams' median and
+ *     xG average side by side, so one team's figure is never read without the opponent's
+ *  3. comparison carries each team's matches and regular starters' average minutes in the 7 days before kickoff,
+ *     next to rest_days
+ * Every added value is computed here from values already in the input.
+ */
+export function withComparisonV211(input: Record<string, unknown>): Record<string, unknown> {
+  const out = structuredClone(input);
+  delete out.api_football_prediction;
+  const dq = out.data_quality as { missing?: unknown } | undefined;
+  if (dq && Array.isArray(dq.missing)) dq.missing = dq.missing.filter((m) => m !== 'no API-Football prediction stored');
+
+  const sides = { home: out.home_team, away: out.away_team } as Record<'home' | 'away', Record<string, unknown> | undefined>;
+  for (const t of Object.values(sides)) {
+    if (!t || !Array.isArray(t.recent_matches)) continue;
+    for (const [w, f] of Object.entries(WINDOWS)) {
+      const win = t[w] as Record<string, unknown> | undefined;
+      const vs = win?.vs_closing_market as Record<string, unknown> | undefined;
+      if (!win || !vs) continue;
+      const ms = f(t.recent_matches as Match[]);
+      const gd = ms.map((m) => num(m.goal_diff_vs_closing_line)).filter((v): v is number => v !== null);
+      const xg = ms.map((m) => num(m.xg_diff_vs_closing_line)).filter((v): v is number => v !== null);
+      win.vs_closing_market = {
+        ...vs,
+        goal_diff_vs_closing_line_median: median(gd),
+        beat_closing_line: gd.filter((v) => v > 0).length,
+        missed_closing_line: gd.filter((v) => v < 0).length,
+        xg_matches: xg.length,
+      };
+    }
+  }
+
+  const H = sides.home;
+  const A = sides.away;
+  const comparison = out.comparison as Record<string, Record<string, unknown> | null> | undefined;
+  if (H && A && comparison) {
+    const gap = (h: unknown, a: unknown, extra: Record<string, unknown> = {}) =>
+      num(h) !== null && num(a) !== null ? { home: num(h), away: num(a), gap_home_minus_away: r2(num(h)! - num(a)!), ...extra } : null;
+    for (const w of Object.keys(WINDOWS)) {
+      const hv = (H[w] as Record<string, unknown> | undefined)?.vs_closing_market as Record<string, unknown> | undefined;
+      const av = (A[w] as Record<string, unknown> | undefined)?.vs_closing_market as Record<string, unknown> | undefined;
+      if (!hv || !av) continue;
+      const block: Record<string, unknown> = {};
+      const med = gap(hv.goal_diff_vs_closing_line_median, av.goal_diff_vs_closing_line_median, { home_matches: num(hv.matches), away_matches: num(av.matches) });
+      if (med) block.goal_diff_vs_closing_line_median = med;
+      const xg = gap(hv.xg_diff_vs_closing_line_avg, av.xg_diff_vs_closing_line_avg, { home_matches: num(hv.xg_matches), away_matches: num(av.xg_matches) });
+      if (xg) block.xg_diff_vs_closing_line_avg = xg;
+      if (Object.keys(block).length) comparison[w] = { ...(comparison[w] ?? {}), vs_closing_market: block };
+    }
+    const load = (t: Record<string, unknown>) => t.starters_workload as { last_7_days?: { matches?: unknown; matches_with_complete_minutes?: unknown }; avg_minutes_last_7_days?: unknown; regular_starters?: unknown } | null | undefined;
+    const hl = load(H);
+    const al = load(A);
+    if (hl !== undefined || al !== undefined) {
+      comparison.matches_last_7_days = gap(hl?.last_7_days?.matches, al?.last_7_days?.matches);
+      comparison.avg_starter_minutes_last_7_days = gap(hl?.avg_minutes_last_7_days, al?.avg_minutes_last_7_days, {
+        home_regular_starters: num(hl?.regular_starters),
+        away_regular_starters: num(al?.regular_starters),
+        home_matches_with_complete_minutes: num(hl?.last_7_days?.matches_with_complete_minutes),
+        away_matches_with_complete_minutes: num(al?.last_7_days?.matches_with_complete_minutes),
+      });
+    }
+  }
+  return out;
 }
 
 const AVERAGE_WORD = /เฉลี่ย|average|\bavg\b/i;

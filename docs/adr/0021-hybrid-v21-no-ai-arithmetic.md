@@ -204,3 +204,33 @@ Thai wording, for example ความแข็งแกร่งของที
 - It changes the input of both prompt versions (v2.0 rollback and v2.1.1), and `input_hash` with it; the prompt text and
   the prompt version string are unchanged. The line holds no number, so the number guard is not affected.
 - Decisions already stored are never redone. The 18 Nov DAILY picks stand (ADR 0014: one final pick per pick day).
+
+## Amendment 3 Dec 2026: comparison fields, no API-Football prediction, two reading rules
+
+- The owner's decision (3 Dec 2026): change `hybrid-ai-v2.1.1` in place, with no separate version and no shadow. The
+  label stays `hybrid-ai-v2.1.1`. Decisions made before the push used the earlier input and prompt, so the v2.1.1
+  sample now holds two revisions. Read it with the push time as the boundary.
+- The trigger was Real Sociedad v Real Madrid (2 Dec, DAILY, 3/3 UNDERDOG +1.5). The summary cited Madrid's weak
+  record against the closing line without Sociedad's, which was as weak or weaker. It also read the line moving from
+  +1.25 to +1.5 against Sociedad as support for Sociedad.
+- Input (`withComparisonV211`, applied in `prepareHybridInputV211` after `withAggregatesV21`):
+  1. `api_football_prediction` and its `data_quality.missing` line are removed from what the AI sees. The prediction
+     comes from a third party's public formula, and the market has already seen it. `enforceCutoffV211` still checks
+     the prediction first, so a late value is still named in `cutoff_warnings`.
+  2. Each window's `vs_closing_market` adds `goal_diff_vs_closing_line_median`, `beat_closing_line`,
+     `missed_closing_line` and `xg_matches`. `comparison.last_5` / `last_10` add `vs_closing_market`, which puts the
+     two teams' median and xG average side by side with the gap and the match counts.
+  3. `comparison.matches_last_7_days` and `comparison.avg_starter_minutes_last_7_days` sit next to `rest_days`. They
+     take the starters' count and the complete-minutes counts from `starters_workload`.
+- Prompt (`buildHybridSystemPromptV211`): the `api_football_prediction` guide line is removed, and
+  `COMPARISON_GUIDE_V211` describes the new fields. Two output rules are added: `SYMMETRIC_COMPARISON_RULE_V211`
+  (always weigh the opponent's figure, and prefer the median and the counts) and `MARKET_MOVEMENT_RULE_V211` (a move
+  against a side is never support for it).
+- The number guard, `validateHybridOutputV211`, `enforceCutoffV211`, the retry, HYBRID_MAX_ATTEMPTS and the majority of
+  three are unchanged. The v2.0 rollback (input and prompt) and the v2.1 dry-run prompt are unchanged as well.
+- Dry check (`scripts/research/hybrid-v211-dry-check.ts`) on the stored 2 Dec 07:13 UTC decision time, 3 answers:
+  - 0 rejections at the first attempt and 0 INVALID.
+  - The votes were UNDERDOG, FAVORITE and NO_PICK, so there was no majority and the result is NO_PICK. The stored
+    decision was 3/3 UNDERDOG.
+  - All three answers now read the line move as a move toward Madrid. One answer weighed both teams' medians.
+- This is one match, so it is not evidence of accuracy.
