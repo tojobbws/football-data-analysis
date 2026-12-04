@@ -30,7 +30,16 @@ const listVersion = (vs) => (vs.includes('featured-ai-v6') ? 'featured-ai-v6' : 
     if (!pr) throw new Error(`extra fixture ${id}: no published pick`);
     out.push(await one({ fixture_id: id, rank: i - 100, prediction_id: pr.id }, `x${i + 1}`, true));
   }
-  for (const r of rows) out.push(await one(r, `m${r.rank}`, false));
+  for (const r of rows) {
+    const m = await one(r, `m${r.rank}`, false);
+    // 2026-12-03: a VOID pick (or one published days before this pick day) is not today's analysis; its reason holds old form figures
+    const ageDays = (Date.parse(date + 'T07:00:00Z') - Date.parse(m.published_at)) / 86400000;
+    if (m.status === 'VOID' || ageDays > 2) {
+      console.warn(`SKIPPED m${r.rank} ${m.home.name} vs ${m.away.name}: pick ${m.prediction_id} is ${m.status}, published ${new Date(m.published_at).toISOString().slice(0, 10)}: not a current pick`);
+      continue;
+    }
+    out.push(m);
+  }
   async function one(r, key, extra) {
     const [f] = await q(`select f.id, f.season, f.round, f.kickoff_at, f.status_short, l.id league_id, l.name league, l.logo_url llogo,
         h.id hid, h.name home, h.logo_url hlogo, a.id aid, a.name away, a.logo_url alogo, v.name venue,
@@ -60,6 +69,7 @@ const listVersion = (vs) => (vs.includes('featured-ai-v6') ? 'featured-ai-v6' : 
         ? { type: 'ou', side: p.selection.toLowerCase(), label: fan.label, fan, line_label: label, line: Number(p.line).toString(), odds: Number(p.odds_at_publish).toFixed(2), books }
         : { type: 'team', side: p.selection.toLowerCase(), label: fan.label, fan, line_label: label, line: Number(p.line), odds: Number(p.odds_at_publish).toFixed(2), books },
       reason: p.reason,
+      published_at: p.published_at,
     };
   }
   await c.end();
