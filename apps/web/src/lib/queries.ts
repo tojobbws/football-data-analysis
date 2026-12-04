@@ -1095,9 +1095,9 @@ export async function featuredRanks(date: string): Promise<Map<number, number>> 
 /**
  * The lists the site reads (ADR 0012). Before ADR 0014 a football day's list is the newest version that has slots for
  * that day; from featured-ai-v2 on, each pick day (14:00 → 14:00 Thai) has its own list, dated by the pick day, from
- * one version only (featured-ai-v3 takes over from the first pick day ai-v2 has not listed, ADR 0015; ai-v4, ai-v5 and ai-v6 likewise, ADR 0018, 0028 and 0029).
+ * one version only (featured-ai-v3 takes over from the first pick day ai-v2 has not listed, ADR 0015; ai-v4, ai-v5, ai-v6 and ai-v8 likewise, ADR 0018, 0028, 0029 and 0032).
  */
-const PICK_DAY_LISTS = ['featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4', 'featured-ai-v5', 'featured-ai-v6'];
+const PICK_DAY_LISTS = ['featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4', 'featured-ai-v5', 'featured-ai-v6', 'featured-ai-v8'];
 const FEATURED_VERSIONS = ['featured-v2', 'featured-ai-v1', ...PICK_DAY_LISTS];
 const isPickDayList = (version: unknown) => PICK_DAY_LISTS.includes(String(version));
 const listVersion = (versions: string[]) => (versions.includes('featured-ai-v1') ? 'featured-ai-v1' : versions.includes('featured-v2') ? 'featured-v2' : null);

@@ -1,6 +1,6 @@
 /**
  * The featured list of a pick day, chosen once (featured-ai-v2, docs/adr/0014-one-daily-pick-run.md; featured-ai-v3
- * from docs/adr/0015-featured-ai-v3-nations-league.md, featured-ai-v4 from docs/adr/0018-featured-ai-v4-agreement.md, featured-ai-v5 from docs/adr/0028-featured-ai-v5-domestic-cups.md, featured-ai-v6 from docs/adr/0029-featured-ai-v6-majority-confidence.md). A pick day has one list: a day another chosen-once version
+ * from docs/adr/0015-featured-ai-v3-nations-league.md, featured-ai-v4 from docs/adr/0018-featured-ai-v4-agreement.md, featured-ai-v5 from docs/adr/0028-featured-ai-v5-domestic-cups.md, featured-ai-v6 from docs/adr/0029-featured-ai-v6-majority-confidence.md, featured-ai-v8 from docs/adr/0032-featured-ai-v8-form-tiers.md). A pick day has one list: a day another chosen-once version
  * already listed (the switch day) gets none from this one.
  *
  * Runs hourly after `model:publish`. For the current pick day (14:00 → 14:00 Thai) without a list yet, between
@@ -9,7 +9,7 @@
  * statement: listed matches CONFIRMED with their rank, every other published match SKIPPED. It never changes after.
  * A day with no qualifying pick has no list (no rows) and is looked at again until LIST_LATEST_HOUR.
  */
-import { DAILY_MIN_MINUTES, FEATURED_AI_V6, FEATURED_CONFIGS, majorityConfidence, pointsPerGame, reserveFeatured, type FeaturedCandidate, type FeaturedConfig } from '@fp/analysis';
+import { DAILY_MIN_MINUTES, FEATURED_AI_V8, FEATURED_CONFIGS, majorityConfidence, pointsPerGame, reserveFeatured, type FeaturedCandidate, type FeaturedConfig } from '@fp/analysis';
 import { runJob, type JobContext } from '@fp/database';
 import { addHours, PICK_RUN_CUTOFF_HOUR, PICK_RUN_HOUR, pickDay } from '@fp/shared';
 
@@ -32,7 +32,7 @@ export function formGap5(m: { selection: string | null; homeLast5: Parameters<ty
 const confidenceOf = (s: string | null) => (s === 'STRONG' ? 'HIGH' : s === 'MEDIUM' ? 'MEDIUM' : s === 'LEAN' ? 'LOW' : null);
 
 export function featuredOnceJob(ctx: JobContext, opts: FeaturedOnceOptions = {}) {
-  const cfg = opts.config ?? FEATURED_AI_V6;
+  const cfg = opts.config ?? FEATURED_AI_V8;
   const leagues = ctx.env.TRACKED_LEAGUES;
   // a visible list blocks the other visible versions on its day (the switch day); a shadow list (ADR 0031) only itself
   const onceVersions = cfg.shadow ? [cfg.version] : Object.values(FEATURED_CONFIGS).filter((c) => c.choose === 'ONCE' && !c.shadow).map((c) => c.version);

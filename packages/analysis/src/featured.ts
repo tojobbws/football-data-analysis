@@ -1,5 +1,5 @@
 /**
- * Daily featured list (คู่เด่นประจำวัน, ADR 0004): up to 5 of a football day's Game Compass picks.
+ * Daily featured list (คู่เด่นประจำวัน, ADR 0004): up to 5 of a football day's Game Compass picks (4 from featured-ai-v8, ADR 0032).
  * Only real picks are ranked (never a separate opinion), so the list never contradicts a match page.
  *
  * Every run recomputes the reserved slots from the matches not locked yet; a match is locked at its
@@ -50,6 +50,16 @@ export interface FeaturedConfig {
    * opponent's; a pick without that figure is out.
    */
   gate?: 'UNDERDOG_NOT_AHEAD';
+  /**
+   * AI pool: the lowest confidence that may be listed. MEDIUM (default, ai-v1 to ai-v7): MEDIUM or HIGH. ANY (featured-ai-v8,
+   * ADR 0032): every Hybrid AI pick, LOW (LEAN) included.
+   */
+  confidenceFloor?: 'MEDIUM' | 'ANY';
+  /**
+   * AI pool: FORM_TIERS (featured-ai-v8, ADR 0032) orders by formTier (against the recent form first, then picks outside the
+   * favourite zone, then the rest) and ignores agreement and confidence. Default: the ai-v1 to ai-v6 order.
+   */
+  order?: 'FORM_TIERS';
   /**
    * A shadow list (featured-ai-v7, ADR 0031): chosen and stored like any chosen-once list, admin only, never shown to
    * visitors. It neither blocks nor is blocked by the visible list of the same pick day.
@@ -201,10 +211,43 @@ export const FEATURED_AI_V7: FeaturedConfig = {
   shadow: true,
 };
 
+/**
+ * ADR 0032, LIVE: replaces ai-v6 from its first pick day. Handicap picks only, every confidence (LOW included), at most 4 a
+ * day with no cap per league, chosen once. Order (formTier): 1) the AI picked against the side ahead on the last 5, 2) the
+ * line is not in the -1.0 to -0.5 favourite zone, 3) the rest, as a last resort; inside a tier the big five, fewer data
+ * gaps, earlier kick-off, fixture id. Agreement of the three answers and the AI's confidence are not read. Scope and the
+ * excluded leagues are ai-v6's. A new version, so its count starts again.
+ */
+export const FEATURED_AI_V8: FeaturedConfig = {
+  ...FEATURED_AI_V6,
+  version: 'featured-ai-v8',
+  maxPerDay: 4,
+  maxPerLeague: 4,
+  allowOverUnder: false,
+  confidenceFloor: 'ANY',
+  order: 'FORM_TIERS',
+  rankByAgreement: false,
+};
+
 /** Every version by name, for the report and the job that chooses a pick day's list. */
 export const FEATURED_CONFIGS: Readonly<Record<string, FeaturedConfig>> = Object.fromEntries(
-  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7].map((c) => [c.version, c]),
+  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_AI_V8].map((c) => [c.version, c]),
 );
+
+/** ADR 0032: the favourite zone of the handicap line (giving between half a goal and one goal), inclusive. */
+export function inFavouriteZone(line: number | null | undefined): boolean {
+  return line != null && line >= -1.0 && line <= -0.5;
+}
+
+/**
+ * featured-ai-v8 tier (ADR 0032), lower is listed first. 1: the pick is against the side with the better last-5 points per
+ * game (formGap5 < 0; unknown on either side is never tier 1). 2: not tier 1 and the line is outside the favourite zone
+ * (an unknown line counts as outside). 3: the rest, used only to fill a day.
+ */
+export function formTier(c: Pick<FeaturedCandidate, 'line' | 'formGap5'>): 1 | 2 | 3 {
+  if (c.formGap5 != null && c.formGap5 < -1e-9) return 1;
+  return inFavouriteZone(c.line) ? 3 : 2;
+}
 
 /** The current pick of a match not locked yet. */
 export interface FeaturedCandidate {
@@ -257,6 +300,11 @@ function confidenceFor(c: FeaturedCandidate, cfg: FeaturedConfig): AiConfidence 
  * featured-ai-v4 (ADR 0018) puts the agreement of the three answers first: 3 of 3 before 2 of 3 (unknown counts as none).
  */
 function compareAi(a: FeaturedCandidate, b: FeaturedCandidate, cfg: FeaturedConfig): number {
+  if (cfg.order === 'FORM_TIERS') {
+    // featured-ai-v8 (ADR 0032): tier, then big five, fewer data gaps, earlier kick-off, fixture id; no agreement, no confidence
+    const pri = (c: FeaturedCandidate) => (cfg.priorityLeagues.includes(c.leagueId) ? 0 : 1);
+    return formTier(a) - formTier(b) || pri(a) - pri(b) || (a.dataGaps ?? 0) - (b.dataGaps ?? 0) || a.kickoffAt.getTime() - b.kickoffAt.getTime() || a.fixtureId - b.fixtureId;
+  }
   const agree = (c: FeaturedCandidate) => (cfg.rankByAgreement ? -(c.voteAgree ?? 0) : 0);
   const conf = (c: FeaturedCandidate) => (confidenceFor(c, cfg) === 'HIGH' ? 0 : 1);
   const pri = (c: FeaturedCandidate) => (cfg.priorityLeagues.includes(c.leagueId) ? 0 : 1);
@@ -274,7 +322,8 @@ export function isFeaturedEligible(c: FeaturedCandidate, cfg: FeaturedConfig = F
   if (cfg.pool === 'AI') {
     const conf = confidenceFor(c, cfg);
     if (cfg.gate === 'UNDERDOG_NOT_AHEAD' && !underdogNotAhead(c)) return false;
-    return c.engine === 'hybrid-ai-v1' && (conf === 'MEDIUM' || conf === 'HIGH');
+    if (c.engine !== 'hybrid-ai-v1') return false;
+    return cfg.confidenceFloor === 'ANY' || conf === 'MEDIUM' || conf === 'HIGH';
   }
   return c.gateEnabled && c.distribution != null && fairProbability(c.distribution) >= cfg.minFairWin;
 }

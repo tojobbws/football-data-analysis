@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_CONFIGS, FORM_GAP_MAX, pointsPerGame, underdogNotAhead, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
+import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_AI_V8, formTier, inFavouriteZone, FEATURED_CONFIGS, FORM_GAP_MAX, pointsPerGame, underdogNotAhead, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
 
 const at = (h: number) => new Date(Date.UTC(2026, 9, 17, h));
 const pick = (fixtureId: number, leagueId: number, supportScore: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate => ({
@@ -277,6 +277,91 @@ describe('featured-ai-v7, shadow (ADR 0031)', () => {
     expect([v6, g6, s6]).toEqual(['featured-ai-v6', undefined, undefined]);
     expect(FEATURED_CONFIGS['featured-ai-v7']).toBe(FEATURED_AI_V7);
     expect(FEATURED_AI_V7.choose).toBe('ONCE');
+  });
+});
+
+describe('featured-ai-v8, live (ADR 0032)', () => {
+  // an underdog-or-level pick on form (tier 2) unless the override says otherwise
+  const ai = (fixtureId: number, leagueId: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate =>
+    pick(fixtureId, leagueId, 0, { supportScore: null, distribution: null, engine: 'hybrid-ai-v1', aiConfidence: 'MEDIUM', voteConfidence: 'MEDIUM', dataGaps: 2, market: 'ASIAN_HANDICAP', voteAgree: 3, line: 0.25, formGap5: 0.2, ...over });
+  const against = { formGap5: -0.8 }; // the AI picked against the side ahead on the last 5: tier 1
+  const zone = { line: -0.75, formGap5: 0.4 }; // giving 0.75 and not against the form: tier 3
+
+  it('config: 4 a day, 4 per league (no league cap), handicap only, chosen once, live, ai-v6 scope', () => {
+    expect([FEATURED_AI_V8.version, FEATURED_AI_V8.maxPerDay, FEATURED_AI_V8.maxPerLeague, FEATURED_AI_V8.allowOverUnder, FEATURED_AI_V8.choose, FEATURED_AI_V8.shadow]).toEqual(['featured-ai-v8', 4, 4, false, 'ONCE', undefined]);
+    expect(FEATURED_AI_V8.leagueCaps).toEqual({});
+    expect(FEATURED_AI_V8.excludedLeagues).toEqual(FEATURED_AI_V6.excludedLeagues);
+    expect(FEATURED_AI_V8.priorityLeagues).toEqual([39, 140, 78, 135, 61]);
+    expect(FEATURED_CONFIGS['featured-ai-v8']).toBe(FEATURED_AI_V8);
+  });
+
+  it('formTier: against the form is 1, the favourite zone -1.0 to -0.5 is 3, everything else (null line too) is 2', () => {
+    expect(formTier({ line: 0.25, formGap5: -0.1 })).toBe(1);
+    expect(formTier({ line: -0.75, formGap5: -0.1 })).toBe(1); // tier 1 wins over the zone
+    expect(formTier({ line: 0.25, formGap5: 0 })).toBe(2); // level on form is not against it
+    expect(formTier({ line: 0.25, formGap5: 0.9 })).toBe(2);
+    expect(formTier({ line: -1.25, formGap5: 0.5 })).toBe(2);
+    expect(formTier({ line: -0.25, formGap5: 0.5 })).toBe(2);
+    expect(formTier({ line: null, formGap5: null })).toBe(2);
+    for (const line of [-1, -0.75, -0.5]) expect(formTier({ line, formGap5: 0.5 })).toBe(3);
+    expect([-1.25, -0.25, 0].map(inFavouriteZone)).toEqual([false, false, false]);
+  });
+
+  it('a missing last_5 on either side is never tier 1 (formGap5 null), whatever the line', () => {
+    expect(formTier({ line: 0.5, formGap5: null })).toBe(2);
+    expect(formTier({ line: -0.75, formGap5: null })).toBe(3);
+  });
+
+  it('LOW confidence is listed (stored or majority), like any other level; a rules pick and Over/Under are not', () => {
+    for (const level of ['LOW', 'MEDIUM', 'HIGH'] as const) expect(isFeaturedEligible(ai(1, 39, { aiConfidence: level, voteConfidence: level }), FEATURED_AI_V8)).toBe(true);
+    expect(isFeaturedEligible(ai(1, 39, { aiConfidence: 'LOW', voteConfidence: 'LOW' }), FEATURED_AI_V6)).toBe(false);
+    expect(isFeaturedEligible(ai(1, 39, { aiConfidence: null, voteConfidence: null }), FEATURED_AI_V8)).toBe(true); // before the vote existed
+    expect(isFeaturedEligible(ai(1, 39, { engine: 'rules-v0.6' }), FEATURED_AI_V8)).toBe(false);
+    expect(isFeaturedEligible(ai(1, 39, { market: 'OVER_UNDER', line: 2.5 }), FEATURED_AI_V8)).toBe(false);
+    expect(isFeaturedEligible(ai(1, 296), FEATURED_AI_V8)).toBe(false); // an excluded league
+  });
+
+  it('tier 1 before tier 2 before tier 3, whatever the confidence, the agreement or the league', () => {
+    const t3 = ai(1, 39, { ...zone, aiConfidence: 'HIGH', voteConfidence: 'HIGH', voteAgree: 3 });
+    const t2 = ai(2, 39, { aiConfidence: 'MEDIUM', voteAgree: 3 });
+    const t1 = ai(3, 88, { ...against, aiConfidence: 'LOW', voteConfidence: 'LOW', voteAgree: 2 }); // LOW, 2 of 3, not a big-five league
+    expect(ids(reserveFeatured([t3, t2, t1], [], FEATURED_AI_V8))).toEqual([3, 2, 1]);
+  });
+
+  it('agreement of the three answers and confidence do not order: inside a tier the big five, then data gaps, kick-off, fixture id', () => {
+    const list = reserveFeatured(
+      [
+        ai(10, 88, { voteAgree: 3, aiConfidence: 'HIGH', voteConfidence: 'HIGH', dataGaps: 0 }), // not big five
+        ai(11, 39, { voteAgree: 2, aiConfidence: 'LOW', voteConfidence: 'LOW', dataGaps: 3 }), // big five, 3 gaps
+        ai(12, 140, { voteAgree: 2, dataGaps: 1, kickoffAt: at(20) }), // big five, 1 gap
+        ai(13, 135, { voteAgree: 2, dataGaps: 1, kickoffAt: at(14) }), // big five, 1 gap, earlier
+        ai(14, 78, { voteAgree: 2, dataGaps: 1, kickoffAt: at(14) }), // same kick-off: fixture id
+      ],
+      [],
+      FEATURED_AI_V8,
+    );
+    expect(ids(list)).toEqual([13, 14, 12, 11]); // the fifth (10, not big five) is cut by the cap of 4
+    // the order inside the tier is the same for tier 1
+    expect(ids(reserveFeatured([ai(21, 88, { ...against }), ai(22, 61, { ...against, dataGaps: 5 })], [], FEATURED_AI_V8))).toEqual([22, 21]);
+  });
+
+  it('keeps at most 4 a day and fills the free slots tier by tier; tier 3 only when tiers 1 and 2 are short', () => {
+    const t1 = [1, 2].map((i) => ai(i, 39, against));
+    const t2 = [3, 4, 5].map((i) => ai(i, 140));
+    const t3 = [6, 7].map((i) => ai(i, 78, zone));
+    expect(ids(reserveFeatured([...t3, ...t2, ...t1], [], FEATURED_AI_V8))).toEqual([1, 2, 3, 4]); // tier 3 never enters
+    expect(ids(reserveFeatured([...t3, ...t2.slice(0, 1), ...t1], [], FEATURED_AI_V8))).toEqual([1, 2, 3, 6]); // short by one: tier 3 fills
+    expect(ids(reserveFeatured(t3, [], FEATURED_AI_V8))).toEqual([6, 7]); // a short day stays short
+    expect(reserveFeatured([], [], FEATURED_AI_V8)).toEqual([]);
+    expect(ids(reserveFeatured([1, 2, 3, 4, 5, 6].map((i) => ai(i, 39, against)), [], FEATURED_AI_V8))).toEqual([1, 2, 3, 4]); // 4 from one league: no league cap below 4
+  });
+
+  it('is ai-v6 with the 4-a-day cap, the any-confidence floor, the form-tier order and no Over/Under', () => {
+    const { version, maxPerDay, maxPerLeague, allowOverUnder, confidenceFloor, order, rankByAgreement, ...rest } = FEATURED_AI_V8;
+    const { version: v6, maxPerDay: d6, maxPerLeague: l6, allowOverUnder: o6, rankByAgreement: r6, ...rest6 } = FEATURED_AI_V6;
+    expect(rest).toEqual(rest6);
+    expect([confidenceFloor, order, rankByAgreement, o6]).toEqual(['ANY', 'FORM_TIERS', false, true]);
+    expect([d6, l6, r6]).toEqual([5, 5, true]);
   });
 });
 

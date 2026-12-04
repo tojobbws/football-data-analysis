@@ -1957,7 +1957,11 @@ export class Repository {
          from fixtures f
          left join lateral (
            select id, publish_round, kind, model_distribution, candidate_id, market, model_probability, market_probability, decision_rule_version, signal_strength, selection, line, published_at from analysis_predictions
-            where fixture_id = f.id order by (publish_round = 'LINEUP') desc, published_at desc limit 1
+            where fixture_id = f.id
+              -- ADR 0032: a VOID pick, or one written for another kick-off (the match was moved after the pick: the prediction keeps the
+              -- kick-off it was published with), is not a current pick; it never enters a list, and a fresher pick of the same match is found
+              and status <> 'VOID' and abs(extract(epoch from (kickoff_at - f.kickoff_at))) <= 12 * 3600
+            order by (publish_round = 'LINEUP') desc, published_at desc limit 1
          ) p on true
          left join analysis_candidates c on c.id = p.candidate_id
          left join lateral (

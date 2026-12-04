@@ -2,6 +2,8 @@
 
 Status: accepted by the owner on 2026-12-03 as a **shadow only**. List version `featured-ai-v7`. Visitors keep seeing `featured-ai-v6` (ADR 0029). No migration.
 
+Update 2026-12-04: ADR 0032 (draft) puts `featured-ai-v8` in front of visitors in place of v6, so the pick days v7 is compared with v6 on stop at that switch. The owner decides whether to re-base, end or keep this shadow.
+
 ## Context
 
 The owner asked which inputs cause the คู่น่าจับตา misses. The diagnosis is in `docs/research/featured-miss-drivers-2026-12-03.md`, with the scripts `featured-miss-drivers.ts`, `featured-v7-sanity.ts` and `featured-v7-replay.ts` under `scripts/research/`. It covered 520 settled DAILY Hybrid AI picks over 24 pick days, 80 of them listed.

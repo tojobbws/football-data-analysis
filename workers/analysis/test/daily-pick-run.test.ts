@@ -2,7 +2,7 @@
  * E2E (PGlite, all migrations): the daily pick run (ADR 0014) with a fake Hybrid AI.
  *  - decisions and DAILY rounds only from 14:00 to 16:00 Thai, for the pick day (14:00 → 14:00) only
  *  - a match already published (an EARLY round of the switch day) is never picked again; nothing inside 15 minutes
- *  - the featured-ai-v6 list (ADR 0029; ai-v5, ai-v4, ai-v3 and ai-v2 before it) waits for the run, is chosen once, confirmed at once, and never changes after
+ *  - the featured-ai-v8 list (ADR 0032; ai-v6, ai-v5, ai-v4, ai-v3 and ai-v2 before it) waits for the run, is chosen once, confirmed at once, and never changes after
  * The clock (and PGlite's now()) is faked: 2027-01-05 is the pick day.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -178,21 +178,22 @@ describe('daily pick run', () => {
     at('2027-01-05T15:25');
     expect(await featuredOnceJob(ctx)).toBeGreaterThan(0);
     const rows = await q<{ football_date: string; fixture_id: string; phase: string; rank: number | null; locked_at: string | null }>(
-      `select football_date::text, fixture_id, phase, rank, locked_at from featured_selections where version = 'featured-ai-v6' order by fixture_id`,
+      `select football_date::text, fixture_id, phase, rank, locked_at from featured_selections where version = 'featured-ai-v8' order by fixture_id`,
     );
     expect(rows.every((r) => r.football_date === '2027-01-05' && r.locked_at !== null)).toBe(true);
     const by = new Map(rows.map((r) => [Number(r.fixture_id), r]));
     expect([601, 602, 605].map((f) => by.get(f)?.phase)).toEqual(['CONFIRMED', 'CONFIRMED', 'CONFIRMED']);
     expect(by.get(606)).toMatchObject({ phase: 'SKIPPED', rank: null }); // fog: published, not listed
-    // 3 of 3 answers (602) before 2 of 3 (601, the earlier kick-off), then 605, published before the AI answered three times
-    expect([602, 601, 605].map((f) => by.get(f)!.rank)).toEqual([1, 2, 3]);
-    // 602 is stored LEAN (its first answer said LOW) yet listed: ai-v6 reads the confidence two of its three answers stated
+    // all three are tier 2 (no last_5 matches in this database, lines outside the favourite zone) and big five: fewer data gaps
+    // first (605 has no decision, so none), then the earlier kick-off, whatever the agreement (602 has 3 of 3, 601 has 2 of 3)
+    expect([605, 601, 602].map((f) => by.get(f)!.rank)).toEqual([1, 2, 3]);
+    // 602 is stored LEAN (its first answer said LOW) and listed all the same: ai-v8 lists every confidence
     expect((await q<{ signal_strength: string }>(`select signal_strength from analysis_predictions where fixture_id = 602`)).map((r) => r.signal_strength)).toEqual(['LEAN']);
     expect(rows.some((r) => r.phase === 'DROPPED' || r.phase === 'RESERVED')).toBe(false);
 
     at('2027-01-05T17:05');
     expect(await featuredOnceJob(ctx)).toBe(0);
-    expect((await q(`select 1 from featured_selections where version = 'featured-ai-v6'`)).length).toBe(rows.length);
+    expect((await q(`select 1 from featured_selections where version = 'featured-ai-v8'`)).length).toBe(rows.length);
   });
 
   it('nothing after 16:00, and the next pick day starts at 14:00 the next day', async () => {
@@ -218,36 +219,42 @@ describe('daily pick run', () => {
     await q(`insert into featured_selections (football_date, version, fixture_id, league_id, phase, rank, first_reserved_at, first_rank)
              values ('2027-01-06', 'featured-ai-v3', 603, 39, 'RESERVED', 1, now(), 1)`);
     expect(await featuredOnceJob(ctx)).toBe(0);
-    expect(await q(`select 1 from featured_selections where version = 'featured-ai-v6' and football_date = '2027-01-06'`)).toEqual([]);
+    expect(await q(`select 1 from featured_selections where version = 'featured-ai-v8' and football_date = '2027-01-06'`)).toEqual([]);
     // a pick day ai-v4 already listed is left alone as well (the list is chosen once)
     await q(`delete from featured_selections where version = 'featured-ai-v3' and football_date = '2027-01-06'`);
     await q(`insert into featured_selections (football_date, version, fixture_id, league_id, phase, rank, first_reserved_at, first_rank)
              values ('2027-01-06', 'featured-ai-v4', 603, 39, 'RESERVED', 1, now(), 1)`);
     expect(await featuredOnceJob(ctx)).toBe(0);
-    expect(await q(`select 1 from featured_selections where version = 'featured-ai-v6' and football_date = '2027-01-06'`)).toEqual([]);
+    expect(await q(`select 1 from featured_selections where version = 'featured-ai-v8' and football_date = '2027-01-06'`)).toEqual([]);
     // and a pick day ai-v5 already listed (the switch day of ADR 0029)
     await q(`delete from featured_selections where version = 'featured-ai-v4' and football_date = '2027-01-06'`);
     await q(`insert into featured_selections (football_date, version, fixture_id, league_id, phase, rank, first_reserved_at, first_rank)
              values ('2027-01-06', 'featured-ai-v5', 603, 39, 'RESERVED', 1, now(), 1)`);
     expect(await featuredOnceJob(ctx)).toBe(0);
-    expect(await q(`select 1 from featured_selections where version = 'featured-ai-v6' and football_date = '2027-01-06'`)).toEqual([]);
+    expect(await q(`select 1 from featured_selections where version = 'featured-ai-v8' and football_date = '2027-01-06'`)).toEqual([]);
+    // and a pick day ai-v6 already listed (the switch day of ADR 0032)
     await q(`delete from featured_selections where version = 'featured-ai-v5' and football_date = '2027-01-06'`);
+    await q(`insert into featured_selections (football_date, version, fixture_id, league_id, phase, rank, first_reserved_at, first_rank)
+             values ('2027-01-06', 'featured-ai-v6', 603, 39, 'RESERVED', 1, now(), 1)`);
+    expect(await featuredOnceJob(ctx)).toBe(0);
+    expect(await q(`select 1 from featured_selections where version = 'featured-ai-v8' and football_date = '2027-01-06'`)).toEqual([]);
+    await q(`delete from featured_selections where version = 'featured-ai-v6' and football_date = '2027-01-06'`);
     await q(`insert into featured_selections (football_date, version, fixture_id, league_id, phase, rank, first_reserved_at, first_rank)
              values ('2027-01-06', 'featured-ai-v3', 603, 39, 'RESERVED', 1, now(), 1)`);
 
-    // control: without the earlier version's list, the same run lists 603 under ai-v6; a shadow ai-v7 list of the same
+    // control: without the earlier version's list, the same run lists 603 under ai-v8; a shadow ai-v7 list of the same
     // day does not block it (ADR 0031)
     await q(`delete from featured_selections where version = 'featured-ai-v3' and football_date = '2027-01-06'`);
     await q(`insert into featured_selections (football_date, version, fixture_id, league_id, phase, rank, first_reserved_at, first_rank)
              values ('2027-01-06', 'featured-ai-v7', 603, 39, 'RESERVED', 1, now(), 1)`);
     expect(await featuredOnceJob(ctx)).toBeGreaterThan(0);
-    expect(await q(`select fixture_id::int from featured_selections where version = 'featured-ai-v6' and football_date = '2027-01-06' and rank = 1`)).toEqual([{ fixture_id: 603 }]);
+    expect(await q(`select fixture_id::int from featured_selections where version = 'featured-ai-v8' and football_date = '2027-01-06' and rank = 1`)).toEqual([{ fixture_id: 603 }]);
     await q(`delete from featured_selections where version = 'featured-ai-v7' and football_date = '2027-01-06'`);
   });
 
-  it('featured-ai-v7 shadow (ADR 0031): chooses its own list after ai-v6, never blocked by it; no form figures, no list', async () => {
+  it('featured-ai-v7 shadow (ADR 0031): chooses its own list after the visible one, never blocked by it; no form figures, no list', async () => {
     at('2027-01-06T14:40');
-    // ai-v6 has listed 2027-01-06 (above); v7 still runs. 603's newest pick has no Hybrid AI decision, so no form gap: out
+    // ai-v8 has listed 2027-01-06 (above); v7 still runs. 603's newest pick has no Hybrid AI decision, so no form gap: out
     expect(await featuredOnceJob(ctx, { config: FEATURED_AI_V7 })).toBe(0);
     expect(await q(`select 1 from featured_selections where version = 'featured-ai-v7'`)).toEqual([]);
     // the 2027-01-05 picks' decisions carry last_5 with no matches in this database: no figure, so none passes the gate

@@ -8,10 +8,10 @@ const path = require('path');
 const { Client } = require('pg');
 const { dayDir, readJson, writeJson, currentFootballDay, MONTHS, MONTHS_FULL, kickoffTh, logo, fanPick, RESULT_WORD } = require('./lib.cjs');
 
-const VERSIONS = ['featured-v2', 'featured-ai-v1', 'featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4'];
+const VERSIONS = ['featured-v2', 'featured-ai-v1', 'featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4', 'featured-ai-v5', 'featured-ai-v6', 'featured-ai-v8'];
 // featured-ai-v2 (ADR 0014), ai-v3 (ADR 0015) and ai-v4 (ADR 0018): a pick day's list (14:00 -> 14:00 Thai), dated by the pick day; it wins on
 // the switch day. A pick day has a list from one of them only.
-const listVersion = (vs) => (vs.includes('featured-ai-v4') ? 'featured-ai-v4' : vs.includes('featured-ai-v3') ? 'featured-ai-v3' : vs.includes('featured-ai-v2') ? 'featured-ai-v2' : vs.includes('featured-ai-v1') ? 'featured-ai-v1' : vs.includes('featured-v2') ? 'featured-v2' : null);
+const listVersion = (vs) => (vs.includes('featured-ai-v8') ? 'featured-ai-v8' : vs.includes('featured-ai-v6') ? 'featured-ai-v6' : vs.includes('featured-ai-v5') ? 'featured-ai-v5' : vs.includes('featured-ai-v4') ? 'featured-ai-v4' : vs.includes('featured-ai-v3') ? 'featured-ai-v3' : vs.includes('featured-ai-v2') ? 'featured-ai-v2' : vs.includes('featured-ai-v1') ? 'featured-ai-v1' : vs.includes('featured-v2') ? 'featured-v2' : null);
 const FINISHED = ['FT', 'AET', 'PEN'];
 // a postponed match (owner 2026-11-21, four Saudi games of 20 Nov moved to 4-5 Dec): not finished, and the provider marks it PST
 // or its kickoff now lies after the pick day's end (D+1 14:00 Thai). The film says เลื่อนการแข่งขัน instead of a result.
