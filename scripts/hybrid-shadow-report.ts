@@ -12,6 +12,8 @@
  * hit, HALF_LOSS ½ weight, LOSS 1, PUSH out), the same measure as /admin/review, against the mean no-vig market
  * probability of the chosen side. The 95% interval is the normal approximation on the fair weights.
  * ADR 0019 reviews each shadow group at 100 settled decisions.
+ * ADR 0033: DAILY handicap choices on the picked side's -0.75 / -1 with 3 of 3 answers are shadow from the first run that
+ * published them as a no-pick; that group (and its published past, for comparison) is reviewed at 60 settled decisions.
  */
 import { settle, type Outcome } from '@fp/analysis';
 import { createPgDb } from '@fp/database';
@@ -25,6 +27,7 @@ const fromArg = process.argv.indexOf('--from');
 const fromVersion = fromArg > 0 ? String(process.argv[fromArg + 1]) : '1.8';
 const REVIEW_AT = 100;
 const OU_REVIEW_AT = 30; // amendment 2: Over/Under from v1.8
+const FAV_LINE_REVIEW_AT = 60; // ADR 0033
 
 /**
  * Each part compared apart: as numbers, v1.10 would sort below v1.8. Any number of parts, so hybrid-ai-v2.1.1 counts
@@ -45,10 +48,12 @@ function versionAtLeast(prompt: string, min: string): boolean {
 
 const { rows } = await db.query<{
   fixture_id: string; league_id: number; prompt_version: string; side: string; market: string; selection: string; line: string;
-  market_probability: string | null; gh: number | null; ga: number | null; status_short: string;
+  market_probability: string | null; gh: number | null; ga: number | null; status_short: string; agree: number | null; published_kind: string | null;
 }>(`
   select distinct on (h.fixture_id) h.fixture_id, f.league_id, h.prompt_version, h.side, h.market, h.selection, h.line, h.market_probability,
-         coalesce(f.ft_home, f.goals_home) as gh, coalesce(f.ft_away, f.goals_away) as ga, f.status_short
+         coalesce(f.ft_home, f.goals_home) as gh, coalesce(f.ft_away, f.goals_away) as ga, f.status_short,
+         case when h.votes is null then null else (select count(*)::int from jsonb_array_elements(h.votes) v where v->>'side' = h.side) end as agree,
+         (select p.kind from analysis_predictions p where p.fixture_id = h.fixture_id and p.publish_round = 'DAILY' order by p.published_at desc, p.id desc limit 1) as published_kind
     from hybrid_decisions h join fixtures f on f.id = h.fixture_id
    where h.publish_round = 'DAILY' and h.status = 'OK' and h.side in ('FAVORITE', 'UNDERDOG', 'OVER', 'UNDER')
    order by h.fixture_id, h.decided_at desc`);
@@ -85,6 +90,8 @@ for (const r of rows) {
   add(`${kind} ${r.side}`, outcome, mp);
   add(`${kind} ${r.prompt_version}`, outcome, mp);
   add(`all ${r.prompt_version}`, outcome, mp); // AH and O/U together, per prompt version: the ADR 0020 / 0021 review count
+  // ADR 0033: the favourite-line group; "shadow" = its round published a no-pick (the gate ran), "published" = before the gate
+  if (r.market === 'ASIAN_HANDICAP' && [-0.75, -1].includes(line) && Number(r.agree) === 3) add(`AH fav -0.75/-1 3/3 ${r.published_kind === 'NO_CLEAR_SIGNAL' ? 'shadow (ADR 0033)' : 'published (before ADR 0033)'}`, outcome, mp);
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
@@ -109,6 +116,7 @@ const settled = (prefix: string) => [...groups.entries()].filter(([k]) => k.star
 console.log(`\nADR 0019 review at ${REVIEW_AT} settled decisions per shadow group:`);
 console.log(`  O/U (clubs and national, count from v1.8): ${settled('O/U')} of ${OU_REVIEW_AT}`);
 console.log(`  AH national (published again, measured apart): ${settled('AH national')} of ${REVIEW_AT}`);
+console.log(`  AH fav -0.75/-1 3/3 shadow (ADR 0033): ${groups.get('AH fav -0.75/-1 3/3 shadow (ADR 0033)')?.settled ?? 0} of ${FAV_LINE_REVIEW_AT}`);
 // ADR 0021: v2.1.1 (live from the 17 Nov 2026 run) is counted apart from v2.0, and the review at 100 is judged on
 // v2.1.1 alone (owner, 2026-11-21); v2.0 stays a row of its own for comparison.
 console.log(`ADR 0020 review: ${REVIEW_AT} settled picks per prompt version, AH and O/U together (run with --from 2.0):`);

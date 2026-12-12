@@ -1412,7 +1412,7 @@ export class Repository {
   async latestHybridDecision(fixtureId: number, round: string, engineVersion: string) {
     const res = await this.db.query<Record<string, unknown>>(
       `select id, decided_at, engine_mode, engine_version, prompt_version, model, input, input_hash, output, side, market, selection, line, odds,
-              market_probability, confidence, summary_th, legacy
+              market_probability, confidence, summary_th, legacy, votes
          from hybrid_decisions
         where fixture_id = $1 and publish_round = $2 and engine_version = $3 and status = 'OK'
         order by decided_at desc, id desc limit 1`,
@@ -1440,6 +1440,8 @@ export class Repository {
       confidence: r.confidence == null ? null : String(r.confidence),
       summaryTh: r.summary_th == null ? null : String(r.summary_th),
       legacy: parseJson(r.legacy),
+      // the three answers of a vote (prompt v1.6 on), null before; ADR 0033 reads how many agree with the decision
+      votes: r.votes == null ? null : (parseJson(r.votes) as unknown as Array<{ side?: string }> | null),
     };
   }
 

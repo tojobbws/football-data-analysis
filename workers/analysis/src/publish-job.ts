@@ -64,12 +64,43 @@ export const HYBRID_PUBLISHED_MARKETS: readonly string[] = ['ASIAN_HANDICAP'];
 export const OU_SHADOW_SUMMARY_TH = 'คู่นี้ระบบเลือกตลาดสูง/ต่ำ ซึ่งอยู่ระหว่างการวัดผล จึงยังไม่เผยแพร่ตัวเลือก';
 
 /**
+ * ADR 0033: the picked side's own handicap lines kept as shadow when all three answers agree (giving 0.75 or 1 goal).
+ * Across every version these went 29-49 (31.9% fair hit against 50.9% priced, -0.367 units a pick, n = 80) while the
+ * same lines with 2 of 3 answers went 20-5; -0.5 and -1.25 or more stay published.
+ */
+export const FAV_LINE_SHADOW_LINES: readonly number[] = [-0.75, -1];
+/** The no-pick text of a round kept as shadow by ADR 0033, in the style of OU_SHADOW_SUMMARY_TH; fog stays off the fan pages. */
+export const FAV_LINE_SHADOW_SUMMARY_TH = 'คู่นี้ระบบเลือกฝั่งต่อในเส้นราวหนึ่งลูก ซึ่งอยู่ระหว่างการวัดผล จึงยังไม่เผยแพร่ตัวเลือก';
+
+export type HybridShadow = 'OVER_UNDER' | 'FAV_LINE_UNANIMOUS';
+
+/** How many of a decision's answers chose its side; null without votes (prompts before v1.6). */
+export function voteAgreement(votes: ReadonlyArray<{ side?: string | null }> | null | undefined, side: string | null): number | null {
+  if (!Array.isArray(votes) || votes.length === 0 || side === null) return null;
+  return votes.filter((v) => v?.side === side).length;
+}
+
+/**
  * Why a valid Hybrid AI choice is kept as a shadow decision instead of published (ADR 0019, again ADR 0030); null = published.
  * National-team matches were shadow too on 2026-11-15 only; the owner brought their picks back the same day.
+ * ADR 0033: a DAILY handicap choice on the picked side's line -0.75 or -1 with all three answers agreeing is shadow too.
  */
-export function hybridShadowReason(market: string | null): 'OVER_UNDER' | null {
+export function hybridShadowReason(
+  market: string | null,
+  pick: { round?: string; line?: number | null; agree?: number | null } = {},
+): HybridShadow | null {
   if (market === null) return null;
-  return HYBRID_PUBLISHED_MARKETS.includes(market) ? null : 'OVER_UNDER';
+  if (!HYBRID_PUBLISHED_MARKETS.includes(market)) return 'OVER_UNDER';
+  const { round, line, agree } = pick;
+  if (market === 'ASIAN_HANDICAP' && round === 'DAILY' && agree === 3 && line != null && FAV_LINE_SHADOW_LINES.some((l) => Math.abs(l - line) < 1e-9)) {
+    return 'FAV_LINE_UNANIMOUS';
+  }
+  return null;
+}
+
+/** The published no-pick text of a shadow reason. */
+export function shadowSummaryTh(reason: HybridShadow): string {
+  return reason === 'OVER_UNDER' ? OU_SHADOW_SUMMARY_TH : FAV_LINE_SHADOW_SUMMARY_TH;
 }
 
 /** How old a decision may be when its round is published (minutes). DAILY: also not from before the day's run. */
@@ -174,8 +205,9 @@ export function publishJob(ctx: JobContext, opts: PublishOptions = {}) {
           continue;
         }
         const header = (await ctx.repo.fixtureHeader(f.id))!;
-        // ADR 0019: an Over/Under choice stays in hybrid_decisions as a shadow decision; the round publishes no pick
-        const shadow = hybridShadowReason(d.market);
+        // ADR 0019 / 0030: an Over/Under choice stays in hybrid_decisions as a shadow decision; the round publishes no pick.
+        // ADR 0033: so does a DAILY handicap choice on -0.75 / -1 that all three answers gave.
+        const shadow = hybridShadowReason(d.market, { round, line: d.line, agree: voteAgreement(d.votes, d.side) });
         const shadowOnly = shadow !== null;
         const isPick = !shadowOnly && d.side !== 'NO_PICK' && d.market !== null && d.selection !== null && d.line !== null;
         const label = isPick ? selectionLabel(d.market!, d.selection!, d.line, header.home, header.away) : null;
@@ -188,8 +220,8 @@ export function publishJob(ctx: JobContext, opts: PublishOptions = {}) {
           engineChanged: cause === 'RULES_CHANGED',
           promptChanged: cause === 'PROMPT_CHANGED',
           label,
-          // a shadow Over/Under text argues for that total: the published no-pick gets its own line and nothing more
-          summaryTh: shadowOnly ? OU_SHADOW_SUMMARY_TH : (d.summaryTh ?? ''),
+          // a shadow text argues for its pick: the published no-pick gets its own line and nothing more
+          summaryTh: shadow !== null ? shadowSummaryTh(shadow) : (d.summaryTh ?? ''),
           supporting: shadowOnly ? [] : (out.supporting_evidence ?? []),
           risks: shadowOnly ? [] : [...(out.risk_factors ?? []), ...(out.counter_evidence ?? [])],
           missing: shadowOnly ? [] : (out.missing_data ?? []),
@@ -231,7 +263,7 @@ export function publishJob(ctx: JobContext, opts: PublishOptions = {}) {
         };
         const res = await ctx.repo.publishPrediction(prediction, snapshot);
         published++;
-        report.push({ fixture: f.id, match: `${header.home} vs ${header.away}`, round, result: isPick ? `🧭 ${label} (AI)` : shadowOnly ? `🌫️ (AI chose ${d.selection} ${d.line}: ${shadow} shadow, ADR 0019)` : '🌫️ หมอกข้อมูล (AI)', strength: prediction.signal_strength ?? '-', id: res.publicId, hash: res.recordHash.slice(0, 12) });
+        report.push({ fixture: f.id, match: `${header.home} vs ${header.away}`, round, result: isPick ? `🧭 ${label} (AI)` : shadowOnly ? `🌫️ (AI chose ${d.selection} ${d.line}: ${shadow} shadow, ${shadow === 'OVER_UNDER' ? 'ADR 0030' : 'ADR 0033'})` : '🌫️ หมอกข้อมูล (AI)', strength: prediction.signal_strength ?? '-', id: res.publicId, hash: res.recordHash.slice(0, 12) });
         continue;
       }
 
