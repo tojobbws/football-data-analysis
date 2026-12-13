@@ -2,6 +2,8 @@
 
 Status: **draft for the owner's approval**, written 2026-12-04. Nothing is deployed. Migration 0069. List version `featured-ai-v8`, visible to visitors in place of `featured-ai-v6` (ADR 0029) from its first pick day. The name is v8 because `featured-ai-v7` is already the shadow list of ADR 0031, which this ADR does not touch.
 
+Update 2026-12-13 (owner): from pick day 2026-12-13 v8 also leaves out a pick whose price moved 2+ points toward it before the decision (`gate: 'NO_MARKET_MOVE'`, ADR 0034). Read the review below in two parts, before and from that day.
+
 ## Context
 
 - **The 3-of-3 order did not hold.** ADR 0018 put picks that all three answers gave ahead of 2-of-3 picks, on the finding that 3/3 picks did better. On v2.1.1 that finding did not repeat:
