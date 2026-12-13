@@ -8,7 +8,7 @@ import { matchReport } from './report-job.js';
 import { settleJob } from './settle-job.js';
 import { closingJob } from './closing-job.js';
 import { shadowReport } from './shadow-report-job.js';
-import { FEATURED_AI_V1, FEATURED_AI_V7, FEATURED_AI_V8, FEATURED_V2 } from '@fp/analysis';
+import { FEATURED_AI_V1, FEATURED_AI_V7, FEATURED_AI_V8, FEATURED_AI_V9, FEATURED_V2 } from '@fp/analysis';
 import { featuredJob } from './featured-job.js';
 import { featuredOnceJob } from './featured-once-job.js';
 import { featuredReport } from './featured-report-job.js';
@@ -92,10 +92,12 @@ async function main() {
         await featuredOnceJob(ctx, { config: FEATURED_AI_V8 });
         // ADR 0031: ai-v7 (ai-v6 + underdog-not-ahead gate) is a shadow list beside the visible one, admin only, same run and same moment.
         await featuredOnceJob(ctx, { config: FEATURED_AI_V7 });
+        // ADR 0034: ai-v9 (paper underdog, no traps) is a second shadow list beside ai-v8, admin only, same run and same moment.
+        await featuredOnceJob(ctx, { config: FEATURED_AI_V9 });
       } else await featuredJob(ctx, { config: FEATURED_AI_V1 });
     }
     else if (job === 'featured-report') {
-      for (const version of ['featured-v1', 'featured-v2', 'featured-ai-v1', 'featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4', 'featured-ai-v5', 'featured-ai-v6', 'featured-ai-v7', 'featured-ai-v8']) {
+      for (const version of ['featured-v1', 'featured-v2', 'featured-ai-v1', 'featured-ai-v2', 'featured-ai-v3', 'featured-ai-v4', 'featured-ai-v5', 'featured-ai-v6', 'featured-ai-v7', 'featured-ai-v8', 'featured-ai-v9']) {
       const r = await featuredReport(ctx, { version });
       const pct = (x: number | null) => (x === null ? '-' : `${(x * 100).toFixed(1)}%`);
       console.log(`featured list ${r.version} since ${r.since.toISOString().slice(0, 10)} — verdict: ${r.verdict} (needs ${r.trial.minPicks}, extends to ${r.trial.extendTo}; ADR 0003 must also have a verdict)`);

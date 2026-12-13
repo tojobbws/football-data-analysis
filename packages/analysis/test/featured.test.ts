@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_AI_V8, formTier, inFavouriteZone, FEATURED_CONFIGS, FORM_GAP_MAX, pointsPerGame, underdogNotAhead, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
+import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_AI_V8, FEATURED_AI_V9, isTrap, paperStrength, PAPER_FLAGS, formTier, inFavouriteZone, FEATURED_CONFIGS, FORM_GAP_MAX, pointsPerGame, underdogNotAhead, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
 
 const at = (h: number) => new Date(Date.UTC(2026, 9, 17, h));
 const pick = (fixtureId: number, leagueId: number, supportScore: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate => ({
@@ -362,6 +362,58 @@ describe('featured-ai-v8, live (ADR 0032)', () => {
     expect(rest).toEqual(rest6);
     expect([confidenceFloor, order, rankByAgreement, o6]).toEqual(['ANY', 'FORM_TIERS', false, true]);
     expect([d6, l6, r6]).toEqual([5, 5, true]);
+  });
+});
+
+describe('featured-ai-v9, shadow (ADR 0034)', () => {
+  // a pick that looks weaker on paper on every figure, unless the override says otherwise
+  const ai = (fixtureId: number, leagueId: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate =>
+    pick(fixtureId, leagueId, 0, { supportScore: null, distribution: null, engine: 'hybrid-ai-v1', aiConfidence: 'MEDIUM', voteConfidence: 'MEDIUM', dataGaps: 2, market: 'ASIAN_HANDICAP', voteAgree: 3, line: 0.25, formGap5: 0, xgGap10: -0.5, rankGap: -6, eloPick: 0.4, marketMove: 0, ...over });
+
+  it('paperStrength counts the four "stronger on paper" flags; an unknown figure raises none', () => {
+    expect(PAPER_FLAGS).toEqual({ formGap5: 0.6, xgGap10: 0.3, rankGap: 5, eloPick: 0.6, marketMove: 0.02, deepLine: -0.75 });
+    expect(paperStrength({ formGap5: 0, xgGap10: -0.5, rankGap: -6, eloPick: 0.4 })).toBe(0);
+    expect(paperStrength({ formGap5: 0.6, xgGap10: 0.29, rankGap: 4, eloPick: 0.59 })).toBe(0); // every figure just under its flag
+    expect(paperStrength({ formGap5: 0.8, xgGap10: 0.3, rankGap: 5, eloPick: 0.6 })).toBe(4); // every figure on or over
+    expect(paperStrength({ formGap5: 1, xgGap10: null, rankGap: null, eloPick: null })).toBe(1);
+    expect(paperStrength({ formGap5: null, xgGap10: null, rankGap: null, eloPick: null })).toBe(0);
+  });
+
+  it('isTrap: giving 0.75 or more with 3 of 3, or the price moved 2 points or more toward the pick; handicap only', () => {
+    expect(isTrap({ market: 'ASIAN_HANDICAP', line: -0.75, voteAgree: 3, marketMove: null })).toBe(true);
+    expect(isTrap({ market: 'ASIAN_HANDICAP', line: -1.5, voteAgree: 3, marketMove: null })).toBe(true);
+    expect(isTrap({ market: 'ASIAN_HANDICAP', line: -0.75, voteAgree: 2, marketMove: null })).toBe(false); // 2 of 3
+    expect(isTrap({ market: 'ASIAN_HANDICAP', line: -0.75, voteAgree: null, marketMove: null })).toBe(false); // no votes
+    expect(isTrap({ market: 'ASIAN_HANDICAP', line: -0.5, voteAgree: 3, marketMove: null })).toBe(false);
+    expect(isTrap({ market: 'ASIAN_HANDICAP', line: 0.5, voteAgree: 3, marketMove: 0.02 })).toBe(true);
+    expect(isTrap({ market: 'ASIAN_HANDICAP', line: 0.5, voteAgree: 3, marketMove: 0.019 })).toBe(false);
+    expect(isTrap({ market: 'ASIAN_HANDICAP', line: 0.5, voteAgree: 3, marketMove: -0.05 })).toBe(false); // moved against: kept
+    expect(isTrap({ market: 'OVER_UNDER', line: -1, voteAgree: 3, marketMove: 0.1 })).toBe(false);
+  });
+
+  it('traps are out; the rest is ordered by fewest flags, then the big five, data gaps, kick-off, fixture id; 4 a day', () => {
+    const trapDeep = ai(1, 39, { line: -1, voteAgree: 3 });
+    const trapMove = ai(2, 39, { marketMove: 0.03 });
+    const strong2 = ai(3, 39, { formGap5: 1, eloPick: 0.7 }); // 2 flags, big five
+    const strong1 = ai(4, 88, { rankGap: 8 }); // 1 flag, not big five
+    const weak0 = ai(5, 88); // 0 flags, not big five
+    const weak0big = ai(6, 140, { dataGaps: 4 }); // 0 flags, big five
+    expect(ids(reserveFeatured([trapDeep, trapMove, strong2, strong1, weak0, weak0big], [], FEATURED_AI_V9))).toEqual([6, 5, 4, 3]);
+    expect(ids(reserveFeatured([trapDeep, trapMove], [], FEATURED_AI_V9))).toEqual([]); // a day of traps has no list
+    expect(isFeaturedEligible(ai(7, 39, { line: -0.75, voteAgree: 2 }), FEATURED_AI_V9)).toBe(true);
+    expect(isFeaturedEligible(ai(7, 39, { aiConfidence: 'LOW', voteConfidence: 'LOW' }), FEATURED_AI_V9)).toBe(true); // any confidence, as ai-v8
+    expect(isFeaturedEligible(ai(7, 296), FEATURED_AI_V9)).toBe(false); // excluded league, as ai-v8
+    expect(ids(reserveFeatured([1, 2, 3, 4, 5].map((i) => ai(i, 39)), [], FEATURED_AI_V9))).toEqual([1, 2, 3, 4]);
+  });
+
+  it('is ai-v8 with the NO_TRAPS gate and the PAPER_UNDERDOG order, a shadow version the job knows by name', () => {
+    const { version, gate, order, shadow, ...rest } = FEATURED_AI_V9;
+    const { version: v8, gate: g8, order: o8, shadow: s8, ...rest8 } = FEATURED_AI_V8;
+    expect(rest).toEqual(rest8);
+    expect([version, gate, order, shadow]).toEqual(['featured-ai-v9', 'NO_TRAPS', 'PAPER_UNDERDOG', true]);
+    expect([v8, g8, o8, s8]).toEqual(['featured-ai-v8', undefined, 'FORM_TIERS', undefined]);
+    expect(FEATURED_CONFIGS['featured-ai-v9']).toBe(FEATURED_AI_V9);
+    expect(FEATURED_AI_V9.choose).toBe('ONCE');
   });
 });
 

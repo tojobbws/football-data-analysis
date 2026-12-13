@@ -11,8 +11,8 @@ import { Repository, type JobContext } from '@fp/database';
 import { ApiFootball, ApiFootballClient } from '@fp/football';
 import { createLogger, type Env } from '@fp/shared';
 import { createTestDb } from '../../../packages/database/test/helpers.js';
-import { featuredOnceJob, formGap5 } from '../src/featured-once-job.js';
-import { FEATURED_AI_V7 } from '@fp/analysis';
+import { featuredOnceJob, formGap5, paperInputs } from '../src/featured-once-job.js';
+import { FEATURED_AI_V7, FEATURED_AI_V9 } from '@fp/analysis';
 import { hybridJob } from '../src/hybrid-job.js';
 import { publishJob } from '../src/publish-job.js';
 
@@ -260,6 +260,47 @@ describe('daily pick run', () => {
     // the 2027-01-05 picks' decisions carry last_5 with no matches in this database: no figure, so none passes the gate
     const [r] = await q<{ n: number }>(`select count(*)::int n from hybrid_decisions where input->'home_team'->'last_5' is not null`);
     expect(r!.n).toBeGreaterThan(0);
+  });
+
+  it('featured-ai-v9 shadow (ADR 0034): chooses its own list after the visible one, never blocked by it nor blocking it', async () => {
+    at('2027-01-06T14:45');
+    const v8 = await q<{ fixture_id: number }>(`select fixture_id::int from featured_selections where version = 'featured-ai-v8' and football_date = '2027-01-06' and phase = 'CONFIRMED' order by rank`);
+    expect(v8.length).toBeGreaterThan(0);
+    // 603's pick has no Hybrid AI decision: no figure raises a flag and nothing makes it a trap, so v9 lists it beside ai-v8
+    expect(await featuredOnceJob(ctx, { config: FEATURED_AI_V9 })).toBeGreaterThan(0);
+    expect(await q(`select fixture_id::int from featured_selections where version = 'featured-ai-v9' and football_date = '2027-01-06' and rank = 1`)).toEqual([{ fixture_id: 603 }]);
+    // chosen once: a second run changes nothing; the visible list is untouched
+    expect(await featuredOnceJob(ctx, { config: FEATURED_AI_V9 })).toBe(0);
+    expect(await q(`select fixture_id::int from featured_selections where version = 'featured-ai-v8' and football_date = '2027-01-06' and phase = 'CONFIRMED' order by rank`)).toEqual(v8);
+  });
+
+  it('featuredDayMatches carries the v9 figures from the decision input (ADR 0034)', async () => {
+    const rows = await ctx.repo.featuredDayMatches([39, 140, 135, 78, 61], thai('2027-01-05T14:00').toISOString(), thai('2027-01-06T14:00').toISOString());
+    const decided = rows.filter((r) => r.homeLast5 != null);
+    expect(decided.length).toBeGreaterThan(0);
+    for (const r of decided) {
+      expect(r.cmpLast10).not.toBeNull(); // the comparison block the AI saw
+      expect(typeof r.cmpLast10).toBe('object'); // empty here: the test database has no xG history
+      const p = paperInputs(r);
+      for (const v of Object.values(p)) expect(v === null || Number.isFinite(v)).toBe(true);
+    }
+  });
+
+  it('paperInputs: the picked side first, from the decision input; unknown figures stay null', () => {
+    const cmp = { xg_for_avg: { home: 1.8, away: 1.2 }, xg_against_avg: { home: 1.0, away: 1.4 } };
+    const mv = (oh: number, nh: number, ol = -0.5, nl = -0.5) => ({ opening: { handicap_home_line: ol, handicap_home_probability_no_vig: oh }, now: { handicap_home_line: nl, handicap_home_probability_no_vig: nh } });
+    const home = paperInputs({ selection: 'HOME', cmpLast10: cmp, tableRank: { home: 3, away: 12 }, eloHome: 0.64, movement: mv(0.5, 0.53) });
+    expect(home.xgGap10).toBeCloseTo(0.8 - -0.2);
+    expect([home.rankGap, home.eloPick]).toEqual([9, 0.64]);
+    expect(home.marketMove).toBeCloseTo(0.03);
+    const away = paperInputs({ selection: 'AWAY', cmpLast10: cmp, tableRank: { home: 3, away: 12 }, eloHome: 0.64, movement: mv(0.5, 0.53) });
+    expect(away.xgGap10).toBeCloseTo(-1);
+    expect(away.rankGap).toBe(-9);
+    expect(away.eloPick).toBeCloseTo(0.36);
+    expect(away.marketMove).toBeCloseTo(-0.03);
+    expect(paperInputs({ selection: 'HOME', movement: mv(0.5, 0.6, -0.5, -0.75) }).marketMove).toBeNull(); // the line moved
+    expect(paperInputs({ selection: 'HOME', cmpLast10: { xg_for_avg: { home: 1, away: null } }, tableRank: { home: null, away: 4 } })).toEqual({ xgGap10: null, rankGap: null, eloPick: null, marketMove: null });
+    expect(paperInputs({ selection: 'OVER', eloHome: 0.6 })).toEqual({ xgGap10: null, rankGap: null, eloPick: null, marketMove: null });
   });
 
   it('formGap5: the picked side minus the opponent, from the input last 5', () => {

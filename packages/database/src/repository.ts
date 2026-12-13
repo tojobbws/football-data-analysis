@@ -11,6 +11,12 @@ export interface Last5Row {
   matches?: number | null;
 }
 
+/** The Hybrid AI input's market.movement (the fields the featured-ai-v9 trap reads, ADR 0034). */
+export interface MovementRow {
+  opening?: { handicap_home_line?: number | null; handicap_home_probability_no_vig?: number | null } | null;
+  now?: { handicap_home_line?: number | null; handicap_home_probability_no_vig?: number | null } | null;
+}
+
 /** An unchanged odds quote is stored again only this often (see insertOddsHistory). */
 export const ODDS_HEARTBEAT_HOURS = 6;
 /** No job runs this long (the longest, tune, took 38 minutes): a RUNNING row older than this was killed. */
@@ -1955,7 +1961,8 @@ export class Repository {
   async featuredDayMatches(leagueIds: number[], from: string, to: string) {
     const res = await this.db.query<Record<string, unknown>>(
       `select f.id as fixture_id, f.league_id, f.kickoff_at, p.id as prediction_id, p.publish_round, p.kind, p.model_distribution, p.market, p.model_probability, p.market_probability, c.support_score,
-              p.decision_rule_version, p.signal_strength, p.selection, p.line, h.data_gaps, h.vote_agree, h.vote_high, h.vote_medium, h.home_last5, h.away_last5
+              p.decision_rule_version, p.signal_strength, p.selection, p.line, h.data_gaps, h.vote_agree, h.vote_high, h.vote_medium, h.home_last5, h.away_last5,
+              h.cmp_last10, h.table_rank, h.elo_home, h.movement
          from fixtures f
          left join lateral (
            select id, publish_round, kind, model_distribution, candidate_id, market, model_probability, market_probability, decision_rule_version, signal_strength, selection, line, published_at from analysis_predictions
@@ -1974,7 +1981,10 @@ export class Repository {
                   case when votes is null then null else (select count(*) from jsonb_array_elements(votes) v where v->>'side' = hybrid_decisions.side and v->>'confidence' = 'HIGH') end as vote_high,
                   case when votes is null then null else (select count(*) from jsonb_array_elements(votes) v where v->>'side' = hybrid_decisions.side and v->>'confidence' in ('MEDIUM', 'HIGH')) end as vote_medium,
                   -- each side's last 5 as the AI saw it (featured-ai-v7 gate, ADR 0031)
-                  input->'home_team'->'last_5' as home_last5, input->'away_team'->'last_5' as away_last5
+                  input->'home_team'->'last_5' as home_last5, input->'away_team'->'last_5' as away_last5,
+                  -- featured-ai-v9 (ADR 0034): the last-10 comparison, table ranks, Elo and the price movement the AI saw
+                  input->'comparison'->'last_10' as cmp_last10, input->'comparison'->'league_table'->'rank' as table_rank,
+                  input->'elo_ratings'->'home_expected_score' as elo_home, input->'market'->'movement' as movement
              from hybrid_decisions
             where fixture_id = f.id and publish_round = p.publish_round and engine_version = p.decision_rule_version and status = 'OK' and decided_at <= p.published_at
             order by decided_at desc, id desc limit 1
@@ -2006,6 +2016,11 @@ export class Repository {
       /** the decision input's `last_5` of each side (featured-ai-v7 gate, ADR 0031); null for a rules pick */
       homeLast5: (r.home_last5 == null ? null : parseJson(r.home_last5)) as Last5Row | null,
       awayLast5: (r.away_last5 == null ? null : parseJson(r.away_last5)) as Last5Row | null,
+      /** featured-ai-v9 (ADR 0034): the decision input's comparison.last_10, comparison.league_table.rank, Elo and market movement */
+      cmpLast10: (r.cmp_last10 == null ? null : parseJson(r.cmp_last10)) as Record<string, { home?: number | null; away?: number | null } | null> | null,
+      tableRank: (r.table_rank == null ? null : parseJson(r.table_rank)) as { home?: number | null; away?: number | null } | null,
+      eloHome: r.elo_home == null ? null : Number(parseJson(r.elo_home)),
+      movement: (r.movement == null ? null : parseJson(r.movement)) as MovementRow | null,
     }));
   }
 

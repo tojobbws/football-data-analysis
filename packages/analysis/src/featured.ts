@@ -47,9 +47,9 @@ export interface FeaturedConfig {
   /**
    * AI pool: a code gate on top of the floor (featured-ai-v7, ADR 0031). UNDERDOG_NOT_AHEAD: a handicap pick on the side
    * getting goals or level (line >= 0) whose points per game over the last 5 are at most FORM_GAP_MAX above the
-   * opponent's; a pick without that figure is out.
+   * opponent's; a pick without that figure is out. NO_TRAPS (featured-ai-v9, ADR 0034): isTrap() picks are out.
    */
-  gate?: 'UNDERDOG_NOT_AHEAD';
+  gate?: 'UNDERDOG_NOT_AHEAD' | 'NO_TRAPS';
   /**
    * AI pool: the lowest confidence that may be listed. MEDIUM (default, ai-v1 to ai-v7): MEDIUM or HIGH. ANY (featured-ai-v8,
    * ADR 0032): every Hybrid AI pick, LOW (LEAN) included.
@@ -57,9 +57,10 @@ export interface FeaturedConfig {
   confidenceFloor?: 'MEDIUM' | 'ANY';
   /**
    * AI pool: FORM_TIERS (featured-ai-v8, ADR 0032) orders by formTier (against the recent form first, then picks outside the
-   * favourite zone, then the rest) and ignores agreement and confidence. Default: the ai-v1 to ai-v6 order.
+   * favourite zone, then the rest) and ignores agreement and confidence. PAPER_UNDERDOG (featured-ai-v9, ADR 0034) orders by
+   * paperStrength, fewest flags first, then v8's tie-breaks. Default: the ai-v1 to ai-v6 order.
    */
-  order?: 'FORM_TIERS';
+  order?: 'FORM_TIERS' | 'PAPER_UNDERDOG';
   /**
    * A shadow list (featured-ai-v7, ADR 0031): chosen and stored like any chosen-once list, admin only, never shown to
    * visitors. It neither blocks nor is blocked by the visible list of the same pick day.
@@ -82,6 +83,37 @@ export function underdogNotAhead(c: Pick<FeaturedCandidate, 'market' | 'line' | 
   if (c.line == null || c.line < 0) return false;
   if (c.formGap5 == null) return false;
   return c.formGap5 <= FORM_GAP_MAX + 1e-9;
+}
+
+/**
+ * ADR 0034 (featured-ai-v9, shadow): the thresholds of the four "stronger on paper" flags and of the two traps, fixed on
+ * 2026-12-13 from scripts/research/featured-criteria-sweep.ts. Any change is a new version.
+ */
+export const PAPER_FLAGS = { formGap5: 0.6, xgGap10: 0.3, rankGap: 5, eloPick: 0.6, marketMove: 0.02, deepLine: -0.75 } as const;
+
+/**
+ * featured-ai-v9 (ADR 0034): how many of four facts known at 14:00 make the picked side look the stronger one, 0 to 4.
+ * 1) points per game over the last 5 lead by more than 0.6; 2) xG for minus against over the last 10 better by 0.3 or more;
+ * 3) 5 or more places higher in the league table; 4) Elo expected score 0.60 or more. An unknown figure raises no flag.
+ */
+export function paperStrength(c: Pick<FeaturedCandidate, 'formGap5' | 'xgGap10' | 'rankGap' | 'eloPick'>): number {
+  const f = PAPER_FLAGS;
+  return [
+    c.formGap5 != null && c.formGap5 > f.formGap5 + 1e-9,
+    c.xgGap10 != null && c.xgGap10 >= f.xgGap10 - 1e-9,
+    c.rankGap != null && c.rankGap >= f.rankGap,
+    c.eloPick != null && c.eloPick >= f.eloPick - 1e-9,
+  ].filter(Boolean).length;
+}
+
+/**
+ * featured-ai-v9 gate (ADR 0034): a handicap pick giving 0.75 goals or more that all three answers gave, or one whose no-vig
+ * price moved toward the picked side by 2 points or more between the opening and the decision on an unchanged line.
+ */
+export function isTrap(c: Pick<FeaturedCandidate, 'market' | 'line' | 'voteAgree' | 'marketMove'>): boolean {
+  if (c.market !== 'ASIAN_HANDICAP') return false;
+  if (c.line != null && c.line <= PAPER_FLAGS.deepLine + 1e-9 && (c.voteAgree ?? 0) >= 3) return true;
+  return c.marketMove != null && c.marketMove >= PAPER_FLAGS.marketMove - 1e-9;
 }
 
 /** The AI's confidence in the evidence, as stored on its published pick (STRONG = HIGH, MEDIUM, LEAN = LOW). */
@@ -229,9 +261,22 @@ export const FEATURED_AI_V8: FeaturedConfig = {
   rankByAgreement: false,
 };
 
+/**
+ * ADR 0034, SHADOW ONLY: ai-v8's pool and size (handicap only, any confidence, 4 a day, chosen once) with the NO_TRAPS gate
+ * and the PAPER_UNDERDOG order: the picks that look weakest on paper (fewest paperStrength flags) first, then the big five,
+ * fewer data gaps, earlier kick-off, fixture id. Stored beside ai-v8 for the pre-registered comparison; visitors keep ai-v8.
+ */
+export const FEATURED_AI_V9: FeaturedConfig = {
+  ...FEATURED_AI_V8,
+  version: 'featured-ai-v9',
+  gate: 'NO_TRAPS',
+  order: 'PAPER_UNDERDOG',
+  shadow: true,
+};
+
 /** Every version by name, for the report and the job that chooses a pick day's list. */
 export const FEATURED_CONFIGS: Readonly<Record<string, FeaturedConfig>> = Object.fromEntries(
-  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_AI_V8].map((c) => [c.version, c]),
+  [FEATURED_V1, FEATURED_V2, FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_AI_V8, FEATURED_AI_V9].map((c) => [c.version, c]),
 );
 
 /** ADR 0032: the favourite zone of the handicap line (giving between half a goal and one goal), inclusive. */
@@ -275,6 +320,14 @@ export interface FeaturedCandidate {
   line?: number | null;
   /** pool AI, featured-ai-v7 gate: points per game over the last 5, picked side minus opponent (null without both figures) */
   formGap5?: number | null;
+  /** pool AI, featured-ai-v9 (ADR 0034): xG for minus xG against over the last 10, picked side minus opponent */
+  xgGap10?: number | null;
+  /** pool AI, featured-ai-v9: league-table places the picked side stands above the opponent (negative = below) */
+  rankGap?: number | null;
+  /** pool AI, featured-ai-v9: Elo expected score of the picked side, 0 to 1 */
+  eloPick?: number | null;
+  /** pool AI, featured-ai-v9: change of the picked side's no-vig handicap probability, opening to decision, same line only */
+  marketMove?: number | null;
   modelProbability?: number | null;
   marketProbability?: number | null;
 }
@@ -300,6 +353,11 @@ function confidenceFor(c: FeaturedCandidate, cfg: FeaturedConfig): AiConfidence 
  * featured-ai-v4 (ADR 0018) puts the agreement of the three answers first: 3 of 3 before 2 of 3 (unknown counts as none).
  */
 function compareAi(a: FeaturedCandidate, b: FeaturedCandidate, cfg: FeaturedConfig): number {
+  if (cfg.order === 'PAPER_UNDERDOG') {
+    // featured-ai-v9 (ADR 0034): fewest "stronger on paper" flags, then v8's tie-breaks
+    const pri = (c: FeaturedCandidate) => (cfg.priorityLeagues.includes(c.leagueId) ? 0 : 1);
+    return paperStrength(a) - paperStrength(b) || pri(a) - pri(b) || (a.dataGaps ?? 0) - (b.dataGaps ?? 0) || a.kickoffAt.getTime() - b.kickoffAt.getTime() || a.fixtureId - b.fixtureId;
+  }
   if (cfg.order === 'FORM_TIERS') {
     // featured-ai-v8 (ADR 0032): tier, then big five, fewer data gaps, earlier kick-off, fixture id; no agreement, no confidence
     const pri = (c: FeaturedCandidate) => (cfg.priorityLeagues.includes(c.leagueId) ? 0 : 1);
@@ -322,6 +380,7 @@ export function isFeaturedEligible(c: FeaturedCandidate, cfg: FeaturedConfig = F
   if (cfg.pool === 'AI') {
     const conf = confidenceFor(c, cfg);
     if (cfg.gate === 'UNDERDOG_NOT_AHEAD' && !underdogNotAhead(c)) return false;
+    if (cfg.gate === 'NO_TRAPS' && isTrap(c)) return false;
     if (c.engine !== 'hybrid-ai-v1') return false;
     return cfg.confidenceFloor === 'ANY' || conf === 'MEDIUM' || conf === 'HIGH';
   }
