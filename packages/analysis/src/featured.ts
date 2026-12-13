@@ -48,8 +48,9 @@ export interface FeaturedConfig {
    * AI pool: a code gate on top of the floor (featured-ai-v7, ADR 0031). UNDERDOG_NOT_AHEAD: a handicap pick on the side
    * getting goals or level (line >= 0) whose points per game over the last 5 are at most FORM_GAP_MAX above the
    * opponent's; a pick without that figure is out. NO_TRAPS (featured-ai-v9, ADR 0034): isTrap() picks are out.
+   * NO_MARKET_MOVE (featured-ai-v8 from pick day 2026-12-13, ADR 0034): marketMovedToPick() picks are out.
    */
-  gate?: 'UNDERDOG_NOT_AHEAD' | 'NO_TRAPS';
+  gate?: 'UNDERDOG_NOT_AHEAD' | 'NO_TRAPS' | 'NO_MARKET_MOVE';
   /**
    * AI pool: the lowest confidence that may be listed. MEDIUM (default, ai-v1 to ai-v7): MEDIUM or HIGH. ANY (featured-ai-v8,
    * ADR 0032): every Hybrid AI pick, LOW (LEAN) included.
@@ -113,7 +114,15 @@ export function paperStrength(c: Pick<FeaturedCandidate, 'formGap5' | 'xgGap10' 
 export function isTrap(c: Pick<FeaturedCandidate, 'market' | 'line' | 'voteAgree' | 'marketMove'>): boolean {
   if (c.market !== 'ASIAN_HANDICAP') return false;
   if (c.line != null && c.line <= PAPER_FLAGS.deepLine + 1e-9 && (c.voteAgree ?? 0) >= 3) return true;
-  return c.marketMove != null && c.marketMove >= PAPER_FLAGS.marketMove - 1e-9;
+  return marketMovedToPick(c);
+}
+
+/**
+ * ADR 0034: the no-vig handicap price moved toward the picked side by 2 points or more between the opening and the decision,
+ * on an unchanged line. The featured-ai-v8 gate from pick day 2026-12-13 (owner) and half of v9's trap. Unknown is not a move.
+ */
+export function marketMovedToPick(c: Pick<FeaturedCandidate, 'market' | 'marketMove'>): boolean {
+  return c.market === 'ASIAN_HANDICAP' && c.marketMove != null && c.marketMove >= PAPER_FLAGS.marketMove - 1e-9;
 }
 
 /** The AI's confidence in the evidence, as stored on its published pick (STRONG = HIGH, MEDIUM, LEAN = LOW). */
@@ -259,6 +268,8 @@ export const FEATURED_AI_V8: FeaturedConfig = {
   confidenceFloor: 'ANY',
   order: 'FORM_TIERS',
   rankByAgreement: false,
+  // owner 2026-12-13 (ADR 0034): a pick whose price moved 2+ points toward it before the decision is left out, from that pick day
+  gate: 'NO_MARKET_MOVE',
 };
 
 /**
@@ -381,6 +392,7 @@ export function isFeaturedEligible(c: FeaturedCandidate, cfg: FeaturedConfig = F
     const conf = confidenceFor(c, cfg);
     if (cfg.gate === 'UNDERDOG_NOT_AHEAD' && !underdogNotAhead(c)) return false;
     if (cfg.gate === 'NO_TRAPS' && isTrap(c)) return false;
+    if (cfg.gate === 'NO_MARKET_MOVE' && marketMovedToPick(c)) return false;
     if (c.engine !== 'hybrid-ai-v1') return false;
     return cfg.confidenceFloor === 'ANY' || conf === 'MEDIUM' || conf === 'HIGH';
   }

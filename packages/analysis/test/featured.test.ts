@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_AI_V8, FEATURED_AI_V9, isTrap, paperStrength, PAPER_FLAGS, formTier, inFavouriteZone, FEATURED_CONFIGS, FORM_GAP_MAX, pointsPerGame, underdogNotAhead, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
+import { FEATURED_AI_V1, FEATURED_AI_V2, FEATURED_AI_V3, FEATURED_AI_V4, FEATURED_AI_V5, FEATURED_AI_V6, FEATURED_AI_V7, FEATURED_AI_V8, FEATURED_AI_V9, isTrap, marketMovedToPick, paperStrength, PAPER_FLAGS, formTier, inFavouriteZone, FEATURED_CONFIGS, FORM_GAP_MAX, pointsPerGame, underdogNotAhead, majorityConfidence, FEATURED_V1, FEATURED_V2, blendedProbability, featuredVerdict, isFeaturedEligible, trialSide, type TrialPick, lockFeatured, reserveFeatured, type FeaturedCandidate } from '../src/index.js';
 
 const at = (h: number) => new Date(Date.UTC(2026, 9, 17, h));
 const pick = (fixtureId: number, leagueId: number, supportScore: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate => ({
@@ -357,10 +357,10 @@ describe('featured-ai-v8, live (ADR 0032)', () => {
   });
 
   it('is ai-v6 with the 4-a-day cap, the any-confidence floor, the form-tier order and no Over/Under', () => {
-    const { version, maxPerDay, maxPerLeague, allowOverUnder, confidenceFloor, order, rankByAgreement, ...rest } = FEATURED_AI_V8;
+    const { version, maxPerDay, maxPerLeague, allowOverUnder, confidenceFloor, order, rankByAgreement, gate, ...rest } = FEATURED_AI_V8;
     const { version: v6, maxPerDay: d6, maxPerLeague: l6, allowOverUnder: o6, rankByAgreement: r6, ...rest6 } = FEATURED_AI_V6;
     expect(rest).toEqual(rest6);
-    expect([confidenceFloor, order, rankByAgreement, o6]).toEqual(['ANY', 'FORM_TIERS', false, true]);
+    expect([confidenceFloor, order, rankByAgreement, o6, gate]).toEqual(['ANY', 'FORM_TIERS', false, true, 'NO_MARKET_MOVE']);
     expect([d6, l6, r6]).toEqual([5, 5, true]);
   });
 });
@@ -411,9 +411,28 @@ describe('featured-ai-v9, shadow (ADR 0034)', () => {
     const { version: v8, gate: g8, order: o8, shadow: s8, ...rest8 } = FEATURED_AI_V8;
     expect(rest).toEqual(rest8);
     expect([version, gate, order, shadow]).toEqual(['featured-ai-v9', 'NO_TRAPS', 'PAPER_UNDERDOG', true]);
-    expect([v8, g8, o8, s8]).toEqual(['featured-ai-v8', undefined, 'FORM_TIERS', undefined]);
+    expect([v8, g8, o8, s8]).toEqual(['featured-ai-v8', 'NO_MARKET_MOVE', 'FORM_TIERS', undefined]);
     expect(FEATURED_CONFIGS['featured-ai-v9']).toBe(FEATURED_AI_V9);
     expect(FEATURED_AI_V9.choose).toBe('ONCE');
+  });
+});
+
+describe('featured-ai-v8 market-move gate (owner 2026-12-13, ADR 0034)', () => {
+  const ai = (fixtureId: number, over: Partial<FeaturedCandidate> = {}): FeaturedCandidate =>
+    pick(fixtureId, 39, 0, { supportScore: null, distribution: null, engine: 'hybrid-ai-v1', aiConfidence: 'MEDIUM', voteConfidence: 'MEDIUM', dataGaps: 2, market: 'ASIAN_HANDICAP', voteAgree: 3, line: 0.25, formGap5: -0.8, marketMove: 0, ...over });
+
+  it('leaves out a pick whose price moved 2 points or more toward it; a move against it, a small one or none stays', () => {
+    expect(marketMovedToPick({ market: 'ASIAN_HANDICAP', marketMove: 0.02 })).toBe(true);
+    expect(marketMovedToPick({ market: 'ASIAN_HANDICAP', marketMove: 0.0199 })).toBe(false);
+    expect(marketMovedToPick({ market: 'ASIAN_HANDICAP', marketMove: -0.08 })).toBe(false);
+    expect(marketMovedToPick({ market: 'ASIAN_HANDICAP', marketMove: null })).toBe(false);
+    expect(marketMovedToPick({ market: 'OVER_UNDER', marketMove: 0.1 })).toBe(false);
+    expect(ids(reserveFeatured([ai(1, { marketMove: 0.05 }), ai(2), ai(3, { marketMove: null }), ai(4, { marketMove: -0.04 })], [], FEATURED_AI_V8))).toEqual([2, 3, 4]);
+  });
+
+  it('only removes: the deep 3/3 favourite is still listed by v8 (ADR 0033 keeps -0.75 / -1 unpublished upstream)', () => {
+    expect(isFeaturedEligible(ai(1, { line: -1.25, voteAgree: 3, formGap5: 0.4 }), FEATURED_AI_V8)).toBe(true);
+    expect(isFeaturedEligible(ai(1, { line: -1.25, voteAgree: 3, formGap5: 0.4 }), FEATURED_AI_V9)).toBe(false);
   });
 });
 

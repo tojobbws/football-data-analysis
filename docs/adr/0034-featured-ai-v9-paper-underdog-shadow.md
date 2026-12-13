@@ -63,6 +63,21 @@ The thresholds sit in `PAPER_FLAGS` and are frozen; any change is a new version.
 
 `featuredDayMatches` now also returns `comparison.last_10`, the table ranks, the Elo expected score and the market movement from the decision input. `paperInputs` turns these into the picked side's figures.
 
+## Update 2026-12-13: the market-move gate on the visible list
+
+The owner asked for the market-move half of the trap on the visible list at once, in time for the 13 Dec pick run. From pick day 2026-12-13, `FEATURED_AI_V8` carries `gate: 'NO_MARKET_MOVE'`. A pick is left out when `marketMovedToPick` holds: its no-vig handicap price moved 2 points or more toward the picked side between the opening and the decision, on an unchanged line. Everything else in v8 is unchanged.
+
+**Why in place.** A new visible version would need a migration for visitors' read policy and a web deploy, and could not be ready that day. v8's lists before 13 Dec stay as they were.
+
+**What this does to ADR 0032's review.** That review now covers v8 with this gate from 13 Dec. It should be read in two parts, before and from that day.
+
+**Evidence.** In the sweep, the move went 44% (−0.18 u, 70 picks), below the price in both eras. A dry run of 10–12 Dec showed what the gate would have changed:
+- 10 Dec: Mjallby v Pafos (LOSS) is replaced by Marseille v Celta Vigo (HALF_LOSS);
+- 11 Dec: Udinese v Frosinone (WIN) is replaced by Adelaide v Macarthur (WIN);
+- 12 Dec: no change.
+
+v9 keeps the whole trap (`NO_TRAPS`), so the two lists still differ only in the deep 3/3 favourites and in the order.
+
 ## Pre-registered review
 
 Fixed before the first v9 list. Run `scripts/research/featured-v9-shadow-report.ts`.
