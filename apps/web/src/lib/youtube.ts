@@ -6,8 +6,8 @@ import type { YtPrivacy } from './social';
  * scripts/youtube-setup.ts; the Worker keeps only the refresh token (secret YT_REFRESH_TOKEN) and trades it for a
  * one-hour access token per request, so no token reaches the browser.
  *
- * YouTube cannot fetch a film by URL the way Meta does, so the Worker streams it: GET from the private R2 bucket
- * -> PUT into a resumable upload session, without holding it in memory (FixedLengthStream keeps the length).
+ * YouTube cannot fetch a film by URL the way Meta does, so the Worker carries it: ytStart opens a resumable upload
+ * session, then each /finish poll moves one YT_CHUNK range from the private R2 bucket into it (ytSend).
  * A vertical or square video up to 3 minutes is shown as a Short; nothing else marks it.
  *
  * An API project YouTube has not audited gets every upload locked private (YouTube API Services audit), whatever
@@ -52,10 +52,14 @@ export interface ShortMeta {
 }
 
 /**
- * Uploads the film at `fileUrl` (a presigned R2 GET link) as a new video and returns its id. One resumable session,
- * one PUT with the whole film; a failure leaves nothing on the channel.
+ * Bytes sent per request (a multiple of 256 KiB, as YouTube asks). One 55 MB film in one PUT used to hang the
+ * request (2026-12-18/20: the session opened, the bytes never all arrived, the row stayed PUBLISHING with no id and
+ * the video sat "processing" on the channel), so each /finish poll now sends one chunk and returns.
  */
-export async function ytUpload(env: YouTubeEnv, fileUrl: string, bytes: number, meta: ShortMeta): Promise<string> {
+export const YT_CHUNK = 8 * 1024 * 1024;
+
+/** Opens a resumable upload session; YouTube creates the video entry now. Returns the session URL. */
+export async function ytStart(env: YouTubeEnv, bytes: number, meta: ShortMeta): Promise<string> {
   const token = await accessToken(env);
   const init = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
     method: 'POST',
@@ -73,28 +77,59 @@ export async function ytUpload(env: YouTubeEnv, fileUrl: string, bytes: number, 
   if (!init.ok) throw googleError('upload start', init.status, (await init.json().catch(() => ({}))) as GoogleJson);
   const session = init.headers.get('location');
   if (!session?.startsWith('https://www.googleapis.com/upload/youtube/')) throw new YouTubeError('YouTube did not open an upload session');
-
-  const film = await fetch(fileUrl);
-  if (!film.ok || !film.body) throw new YouTubeError(`อ่านไฟล์จาก R2 ไม่ได้ (HTTP ${film.status})`);
-  const put = await fetch(session, {
-    method: 'PUT',
-    headers: { 'content-type': 'video/mp4', 'content-length': String(bytes) },
-    body: sized(film.body, bytes),
-    // Node's fetch needs this for a stream body; the Workers runtime ignores it
-    ...({ duplex: 'half' } as object),
-  });
-  const json = (await put.json().catch(() => ({}))) as GoogleJson & { id?: string };
-  if (!put.ok || !json.id) throw googleError('upload', put.status, json);
-  return json.id;
+  return session;
 }
 
-/** A body of known length: on Cloudflare a FixedLengthStream, so the PUT is sent with Content-Length, not chunked. */
-function sized(body: ReadableStream<Uint8Array>, bytes: number): ReadableStream<Uint8Array> {
-  const Fixed = (globalThis as unknown as { FixedLengthStream?: new (n: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
-  if (!Fixed) return body;
-  const t = new Fixed(bytes);
-  void body.pipeTo(t.writable).catch(() => undefined);
-  return t.readable;
+/** Where a resumable upload stands: finished (the video id), still taking bytes (the next byte it wants), or a
+ * hiccup worth retrying on the next poll (5xx / network: YouTube's own advice is to ask the offset and resume). */
+export type YtStep = { done: true; id: string } | { done: false; offset: number } | { done: false; retry: string };
+
+async function step(res: Response, what: string): Promise<YtStep> {
+  if (res.status === 200 || res.status === 201) {
+    const json = (await res.json().catch(() => ({}))) as GoogleJson & { id?: string };
+    if (!json.id) throw googleError(what, res.status, json);
+    return { done: true, id: json.id };
+  }
+  if (res.status === 308) {
+    // "Range: bytes=0-N" = bytes 0..N stored; no header = nothing stored yet
+    const m = /bytes=0-(\d+)/.exec(res.headers.get('range') ?? '');
+    return { done: false, offset: m ? Number(m[1]) + 1 : 0 };
+  }
+  if (res.status >= 500) return { done: false, retry: `YouTube ${what} ${res.status}` };
+  if (res.status === 404 || res.status === 410) throw new YouTubeError(`YouTube ${what} ${res.status}: upload session หมดอายุ ลองโพสต์ใหม่`);
+  throw googleError(what, res.status, (await res.json().catch(() => ({}))) as GoogleJson);
+}
+
+/**
+ * One request's share of the upload: ask YouTube how many bytes it holds, then send the next chunk (at most
+ * YT_CHUNK) from the presigned R2 GET link `fileUrl`. Asking first makes a repeated or cut-off poll harmless.
+ */
+export async function ytSend(env: YouTubeEnv, session: string, fileUrl: string, bytes: number): Promise<YtStep> {
+  const token = await accessToken(env);
+  const auth = { authorization: `Bearer ${token}` };
+  let at: YtStep;
+  try {
+    at = await step(await fetch(session, { method: 'PUT', headers: { ...auth, 'content-length': '0', 'content-range': `bytes */${bytes}` } }), 'status');
+  } catch (e) {
+    if (e instanceof YouTubeError) throw e;
+    return { done: false, retry: `ถาม YouTube ไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  if (at.done || 'retry' in at) return at;
+  const first = at.offset;
+  const last = Math.min(first + YT_CHUNK, bytes) - 1;
+  const part = await fetch(fileUrl, { headers: { range: `bytes=${first}-${last}` } });
+  if (part.status !== 206 && !(part.status === 200 && first === 0 && last === bytes - 1)) throw new YouTubeError(`อ่านไฟล์จาก R2 ไม่ได้ (HTTP ${part.status})`);
+  const body = await part.arrayBuffer();
+  if (body.byteLength !== last - first + 1) throw new YouTubeError(`อ่านไฟล์จาก R2 ได้ไม่ครบ (${body.byteLength} จาก ${last - first + 1} ไบต์)`);
+  try {
+    return await step(
+      await fetch(session, { method: 'PUT', headers: { ...auth, 'content-type': 'video/mp4', 'content-length': String(body.byteLength), 'content-range': `bytes ${first}-${last}/${bytes}` }, body }),
+      'upload',
+    );
+  } catch (e) {
+    if (e instanceof YouTubeError) throw e;
+    return { done: false, retry: `ส่งไฟล์ให้ YouTube ไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}` };
+  }
 }
 
 export interface ShortState {

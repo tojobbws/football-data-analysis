@@ -7,13 +7,14 @@ import {
   type SocialChannel, type SocialStatus, type VideoInfo, type YtPrivacy,
 } from './social';
 import { INBOX_NOTE, ttState, ttUpload, type TikTokEnv, type TokenRow, type TokenStore } from './tiktok';
-import { shortUrl, ytState, ytUpload, type YouTubeEnv } from './youtube';
+import { shortUrl, ytSend, ytStart, ytState, type YouTubeEnv } from './youtube';
 
 /**
  * The server half of /admin/social. The browser puts the film once into the private R2 bucket by a presigned link;
  * then each channel (one social_contents row) takes it from a short-lived presigned GET link — Meta fetches it
- * itself, the Worker streams it into YouTube's upload session and in chunks to TikTok:
- *   UPLOADING (the browser is sending the film to R2) -> PUBLISHING (one request hands it to the channel)
+ * itself, the Worker streams it in chunks to TikTok and moves it into YouTube's upload session one chunk per poll:
+ *   UPLOADING (the browser is sending the film to R2) -> PUBLISHING (one request hands it to the channel; YouTube:
+ *   one 8 MB chunk per poll until the session holds every byte)
  *   -> PROCESSING (the channel encodes) -> PUBLISHED (+ social_publications row) | FAILED (error kept).
  * TikTok ends at DRAFT instead: the film waits in the app's inbox for the owner to post it there (ADR 0026).
  * The R2 object is deleted when no row that uses it is still open (and a 1-day lifecycle rule catches the rest).
@@ -24,6 +25,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** How long Meta may take to fetch the film by its link. */
 const FETCH_LINK_SECONDS = 2 * 3600;
+/** YouTube: polls in a row that may hit a 5xx or a network error before the post fails. */
+const YT_MAX_RETRIES = 10;
+const mb = (n: number) => (n / 1048576).toFixed(1);
 
 interface Upload {
   key?: string;
@@ -36,6 +40,9 @@ interface Upload {
   privacy?: YtPrivacy;
   /** shown beside the post, e.g. YouTube kept it private */
   note?: string;
+  /** YouTube: the resumable upload session while the film is being sent, and polls in a row that hit a hiccup */
+  session?: string;
+  retries?: number;
 }
 interface Row { id: number; channel: SocialChannel; caption: string; status: SocialStatus; upload: Upload; video_bytes: number }
 
@@ -135,8 +142,8 @@ export async function startPost(req: Request): Promise<Response> {
 
 /**
  * POST /api/admin/social/finish {id}: after the film is in R2, and again every few seconds until the post is done.
- * The first call checks the film in R2 and hands it to the channel (for YouTube this request streams the whole
- * film); later calls follow the channel's processing and publish Instagram once it is ready. Conditional status
+ * The first call checks the film in R2 and hands it to the channel (for YouTube it opens the upload session and
+ * each later call sends one chunk); later calls follow the channel's processing and publish Instagram once it is ready. Conditional status
  * updates let only one request take each step, so a repeated poll can never post twice.
  */
 export async function finishPost(req: Request): Promise<Response> {
@@ -169,9 +176,22 @@ export async function finishPost(req: Request): Promise<Response> {
             const publishId = await ttUpload(tiktok(), tiktokTokens, link, row.video_bytes);
             await update(id, { status: 'PROCESSING', upload: { ...u, id: publishId } });
           } else {
-            const videoId = await ytUpload(youtube(), link, row.video_bytes, { title: u.ytTitle ?? '', description: row.caption, privacy: u.privacy ?? 'public' });
-            await update(id, { status: 'PROCESSING', upload: { ...u, id: videoId } });
+            // the session only; the bytes go one chunk per poll (the PUBLISHING branch below)
+            const session = await ytStart(youtube(), row.video_bytes, { title: u.ytTitle ?? '', description: row.caption, privacy: u.privacy ?? 'public' });
+            await update(id, { upload: { ...u, session, note: `เปิด upload กับ YouTube แล้ว กำลังส่งไฟล์ ${mb(row.video_bytes)} MB` } });
           }
+        }
+      } else if (row.status === 'PUBLISHING' && row.channel === 'YOUTUBE_SHORTS' && u.session) {
+        const link = await presign(g.r2, 'GET', u.key, 600);
+        const s = await ytSend(youtube(), u.session, link, row.video_bytes);
+        if (s.done) {
+          await update(id, { status: 'PROCESSING', upload: { ...u, id: s.id, session: undefined, retries: undefined, note: 'ส่งไฟล์ครบแล้ว YouTube กำลังประมวลผล' } }, ['PUBLISHING']);
+        } else if ('retry' in s) {
+          const retries = (u.retries ?? 0) + 1;
+          if (retries >= YT_MAX_RETRIES) await fail(id, s.retry);
+          else await update(id, { upload: { ...u, retries, note: `${s.retry} (ลองใหม่ครั้งที่ ${retries})` } }, ['PUBLISHING']);
+        } else {
+          await update(id, { upload: { ...u, retries: undefined, note: `ส่งให้ YouTube แล้ว ${mb(s.offset)} จาก ${mb(row.video_bytes)} MB` } }, ['PUBLISHING']);
         }
       } else if (row.status === 'PROCESSING' && u.id) {
         if (row.channel === 'FACEBOOK') {
