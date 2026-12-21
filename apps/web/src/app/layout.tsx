@@ -2,9 +2,11 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { IBM_Plex_Sans_Thai } from 'next/font/google';
 import Link from 'next/link';
+import { Analytics } from '@/components/analytics';
 import { IconShield, Logo } from '@/components/icons';
 import { LiveProvider } from '@/components/live-provider';
 import { SiteNav } from '@/components/site-nav';
+import { webEnv } from '@/lib/env';
 import { tickerMatches } from '@/lib/queries';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, siteUrl } from '@/lib/site';
 import { shortDayTH, thaiDate, timeTH } from '@/lib/time';
@@ -40,6 +42,7 @@ const footerLinks = [
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const ticker = await tickerMatches();
+  const { gaId } = webEnv();
   const tickerLabel = ticker.day === thaiDate() ? 'วันนี้' : ticker.day ? shortDayTH(`${ticker.day}T12:00:00+07:00`) : '';
   const tickerRows = ticker.matches.map((m) => ({ ...m, clock: timeTH(m.kickoff_at) }));
   return (
@@ -89,6 +92,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             </nav>
           </div>
         </footer>
+        {gaId && <Analytics id={gaId} />}
       </body>
     </html>
   );

@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { CookieSettingsButton } from '@/components/analytics';
 import { LegalContact, LegalPage, LegalSection, legalLink, legalList } from '@/components/legal';
 import { SITE_NAME } from '@/lib/brand';
+import { webEnv } from '@/lib/env';
 
 export const metadata: Metadata = {
   title: 'นโยบายความเป็นส่วนตัว',
@@ -12,11 +14,13 @@ export const metadata: Metadata = {
 /**
  * What the site actually collects (checked against the code, 2026-11-25): readers have no account; the only
  * cookies the site sets are the staff login on /admin; a banner click stores the banner and the time only.
+ * Google Analytics (2026-12-21) only when GA_MEASUREMENT_ID is set: Consent Mode v2, cookies after ยอมรับ only.
  * Change this page when any of that changes.
  */
 export default function PrivacyPage() {
+  const ga = Boolean(webEnv().gaId);
   return (
-    <LegalPage title="นโยบายความเป็นส่วนตัว" updated="25 พฤศจิกายน 2569">
+    <LegalPage title="นโยบายความเป็นส่วนตัว" updated={ga ? '21 ธันวาคม 2569' : '25 พฤศจิกายน 2569'}>
       <p>
         หน้านี้อธิบายว่า{SITE_NAME}เก็บข้อมูลอะไรเมื่อคุณเข้าเว็บ เก็บไว้ทำอะไร และใครเห็นข้อมูลนั้นบ้าง เราเก็บเท่าที่เว็บต้องใช้ทำงานเท่านั้น
       </p>
@@ -31,7 +35,24 @@ export default function PrivacyPage() {
             เว็บทำงานบน Cloudflare ซึ่งเห็นที่อยู่ IP ประเภทเบราว์เซอร์ และหน้าที่เปิด เพื่อส่งหน้าเว็บและกันการโจมตี Cloudflare อาจใช้คุกกี้ทางเทคนิคเพื่อความปลอดภัย ข้อมูลส่วนนี้อยู่ภายใต้{' '}
             <a href="https://www.cloudflare.com/privacypolicy/" className={legalLink} target="_blank" rel="noreferrer">นโยบายของ Cloudflare</a>
           </li>
-          <li>ตอนนี้เราไม่ได้ใช้เครื่องมือวัดสถิติหรือติดตามผู้ใช้ของบุคคลที่สาม และไม่ได้ตั้งคุกกี้โฆษณา</li>
+          {ga ? (
+            <>
+              <li>
+                เราใช้ Google Analytics นับจำนวนผู้อ่าน หน้าที่เปิด และอุปกรณ์โดยรวม เพื่อดูว่าบทวิเคราะห์ไหนมีคนอ่านและปรับปรุงเว็บ ไม่ได้ใช้ยิงโฆษณาหรือขายข้อมูล
+              </li>
+              <li>
+                Google Analytics จะตั้งคุกกี้ก็ต่อเมื่อคุณกด &quot;ยอมรับ&quot; ที่แถบด้านล่างจอเท่านั้น ถ้าไม่ยอมรับหรือยังไม่ได้เลือก เบราว์เซอร์ยังส่งสัญญาณแบบไม่มีคุกกี้ (เช่น หน้าที่เปิดและประเภทเบราว์เซอร์)
+                ให้ Google เพื่อประมาณยอดผู้อ่านรวม ข้อมูลนี้อยู่ภายใต้{' '}
+                <a href="https://policies.google.com/privacy" className={legalLink} target="_blank" rel="noreferrer">นโยบายความเป็นส่วนตัวของ Google</a>
+              </li>
+              <li>
+                เปลี่ยนใจได้ทุกเมื่อ: <CookieSettingsButton className={`${legalLink} cursor-pointer`} /> แล้วเลือกใหม่ที่แถบด้านล่างจอ
+              </li>
+              <li>เราไม่ได้ตั้งคุกกี้โฆษณา</li>
+            </>
+          ) : (
+            <li>ตอนนี้เราไม่ได้ใช้เครื่องมือวัดสถิติหรือติดตามผู้ใช้ของบุคคลที่สาม และไม่ได้ตั้งคุกกี้โฆษณา</li>
+          )}
           <li>คุกกี้ที่เว็บตั้งเองมีเพียงคุกกี้เข้าสู่ระบบของทีมงานในหน้าหลังบ้าน ผู้อ่านทั่วไปไม่ได้รับคุกกี้นี้</li>
         </ul>
       </LegalSection>

@@ -10,6 +10,8 @@ export interface WebEnv {
   SITE_URL: string;
   /** daily featured list on the site; FEATURED_LIST=off is the emergency switch (ADR 0006) */
   featuredList: boolean;
+  /** GA4 measurement id (G-XXXXXXXXXX); empty = no Google Analytics and no consent banner */
+  gaId: string;
 }
 
 /** Cloudflare bindings in production/preview, process.env in `next dev`. Server only. */
@@ -27,5 +29,11 @@ export function webEnv(): WebEnv {
     .split(',')
     .map((x) => Number(x.trim()))
     .filter(Number.isInteger);
-  return { SUPABASE_URL: url, SUPABASE_ANON_KEY: key, leagues, SITE_URL: String(src.SITE_URL ?? ''), featuredList: String(src.FEATURED_LIST ?? 'on').toLowerCase() !== 'off' };
+  return { SUPABASE_URL: url, SUPABASE_ANON_KEY: key, leagues, SITE_URL: String(src.SITE_URL ?? ''), featuredList: String(src.FEATURED_LIST ?? 'on').toLowerCase() !== 'off', gaId: gaId(src.GA_MEASUREMENT_ID) };
+}
+
+/** only a well-formed id reaches the page (it is written into an inline script) */
+function gaId(raw: unknown): string {
+  const id = String(raw ?? '').trim().toUpperCase();
+  return /^G-[A-Z0-9]{4,20}$/.test(id) ? id : '';
 }
