@@ -1,15 +1,23 @@
-import { BANNER_IMAGES, WIDE_MIN_SCREEN, type Banner } from '@/lib/banners';
+import { BANNER_IMAGES, WIDE_MIN_SCREEN, type Banner, type BannerSlot as Slot } from '@/lib/banners';
 
 /**
  * One home-page banner (ADR 0024): the wide picture from 640 px up, the phone picture below, always labelled โฆษณา.
  * The link goes through /go/<id>, which counts the click and redirects. Nothing renders when the slot is empty.
+ * The data-banner-* attributes let Analytics send the click to GA as banner_click (only after the reader consents).
  */
-export function BannerSlot({ banner, eager = false, className = '' }: { banner?: Banner; eager?: boolean; className?: string }) {
+export function BannerSlot({ banner, slot, eager = false, className = '' }: { banner?: Banner; slot: Slot; eager?: boolean; className?: string }) {
   if (!banner) return null;
   const { wide, phone } = BANNER_IMAGES;
   return (
     <aside aria-label="โฆษณา" className={className}>
-      <a href={`/go/${banner.id}`} target="_blank" rel="sponsored noopener" className="group relative block overflow-hidden rounded-xl ring-1 ring-inset ring-slate-200/80">
+      <a
+        href={`/go/${banner.id}`}
+        target="_blank"
+        rel="sponsored noopener"
+        data-banner-id={banner.id}
+        data-banner-name={banner.name}
+        data-banner-slot={slot}
+        className="group relative block overflow-hidden rounded-xl ring-1 ring-inset ring-slate-200/80">
         <picture>
           <source media={`(min-width: ${WIDE_MIN_SCREEN}px)`} srcSet={banner.imageWide} width={wide.width} height={wide.height} />
           {/* eslint-disable-next-line @next/next/no-img-element -- pictures on our own R2 domain; next/image adds nothing here */}

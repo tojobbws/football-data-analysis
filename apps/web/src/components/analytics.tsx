@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
  * Google Analytics 4 with Consent Mode v2 (owner 2026-12-21). Every storage type starts denied, so GA sets no
  * cookie and only sends cookieless pings until the reader taps ยอมรับ. The choice lives in localStorage; the
  * privacy page can clear it (CookieSettingsButton). /admin is never measured.
+ * Banner clicks (ADR 0024) go to GA as banner_click; gtag holds them to the same consent state as page views.
  */
 const CONSENT_KEY = 'analytics-consent';
 const RESET_EVENT = 'analytics-consent-reset';
@@ -43,6 +44,26 @@ export function Analytics({ id }: { id: string }) {
     const reset = () => setChoice(null);
     window.addEventListener(RESET_EVENT, reset);
     return () => window.removeEventListener(RESET_EVENT, reset);
+  }, []);
+
+  // one listener for every banner link (BannerSlot marks them with data-banner-*)
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.('a[data-banner-id]');
+      if (!(a instanceof HTMLElement) || (e.type === 'auxclick' && e.button !== 1)) return;
+      window.gtag?.('event', 'banner_click', {
+        banner_id: a.dataset.bannerId,
+        banner_name: a.dataset.bannerName,
+        banner_slot: a.dataset.bannerSlot,
+        transport_type: 'beacon',
+      });
+    };
+    document.addEventListener('click', onClick);
+    document.addEventListener('auxclick', onClick); // middle-click opens the banner too
+    return () => {
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('auxclick', onClick);
+    };
   }, []);
 
   // gtag stays loaded after a client-side move into /admin; this flag stops it sending from there
