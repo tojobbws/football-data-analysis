@@ -126,8 +126,12 @@ export async function fbState(env: MetaEnv, videoId: string): Promise<{ state: '
 
 // ---------- Instagram Reels ----------
 /** A Reel container that Meta fills from `videoUrl`; `coverMs` = the frame (ms into the film) shown as the cover. */
-export async function igCreate(env: MetaEnv, videoUrl: string, caption: string, shareToFeed: boolean, coverMs: number): Promise<string> {
-  const r = await graph<{ id: string }>(env, 'POST', `${env.igUserId}/media`, { media_type: 'REELS', video_url: videoUrl, caption, share_to_feed: shareToFeed, thumb_offset: coverMs });
+export async function igCreate(env: MetaEnv, videoUrl: string, caption: string, shareToFeed: boolean, coverMs: number, trial: 'MANUAL' | 'SS_PERFORMANCE' | null = null): Promise<string> {
+  // a trial Reel goes to non-followers only, so share_to_feed is left out
+  const params: Record<string, string | number | boolean> = trial
+    ? { media_type: 'REELS', video_url: videoUrl, caption, thumb_offset: coverMs, trial_params: JSON.stringify({ graduation_strategy: trial }) }
+    : { media_type: 'REELS', video_url: videoUrl, caption, share_to_feed: shareToFeed, thumb_offset: coverMs };
+  const r = await graph<{ id: string }>(env, 'POST', `${env.igUserId}/media`, params);
   return r.id;
 }
 

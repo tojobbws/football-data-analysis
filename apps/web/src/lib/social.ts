@@ -20,6 +20,13 @@ export const TIKTOK_PENDING_MAX = 5;
 /** Who can see a YouTube Short once it is up. (An API project YouTube has not audited gets every upload locked private.) */
 export const YT_PRIVACY = { public: 'สาธารณะ', unlisted: 'ไม่เป็นสาธารณะ (มีลิงก์ดูได้)', private: 'ส่วนตัว' } as const;
 export type YtPrivacy = keyof typeof YT_PRIVACY;
+/**
+ * Instagram trial Reels (Content Publishing API trial_params.graduation_strategy): shown to non-followers first,
+ * not on the profile grid or followers' feed. MANUAL = the owner moves it to the profile in the Instagram app;
+ * SS_PERFORMANCE = Instagram moves it when it does well. OFF = a normal Reel.
+ */
+export const IG_TRIAL = { OFF: 'ปกติ (ผู้ติดตามเห็น)', MANUAL: 'ทดลอง: ย้ายขึ้นโปรไฟล์เองในแอป', SS_PERFORMANCE: 'ทดลอง: Instagram ย้ายให้เมื่อผลดี' } as const;
+export type IgTrial = keyof typeof IG_TRIAL;
 /** YouTube's limits on a video's title (characters) and description (UTF-8 bytes); both refuse < and >. */
 export const YT_TITLE_MAX = 100;
 export const YT_DESCRIPTION_MAX_BYTES = 5000;

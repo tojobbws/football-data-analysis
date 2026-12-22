@@ -4,8 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { cancelSocialPost } from './actions';
 import {
-  CHANNEL_LABEL, SOCIAL_CHANNELS, SOCIAL_FORMATS, STATUS_LABEL, YT_PRIVACY, YT_TITLE_MAX, checkCaption, checkVideo, checkYtTitle, hashtags, isOpen, ytTitleFrom,
-  type SocialChannel, type SocialFormat, type SocialStatus, type VideoInfo, type YtPrivacy,
+  CHANNEL_LABEL, IG_TRIAL, SOCIAL_CHANNELS, SOCIAL_FORMATS, STATUS_LABEL, YT_PRIVACY, YT_TITLE_MAX, checkCaption, checkVideo, checkYtTitle, hashtags, isOpen, ytTitleFrom,
+  type IgTrial, type SocialChannel, type SocialFormat, type SocialStatus, type VideoInfo, type YtPrivacy,
 } from '@/lib/social';
 
 const input = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
@@ -60,6 +60,7 @@ export function SocialForm({ ready, available }: { ready: boolean; available: Re
   const [ytTitle, setYtTitle] = useState('');
   const [privacy, setPrivacy] = useState<YtPrivacy>('public');
   const [shareToFeed, setShareToFeed] = useState(true);
+  const [igTrial, setIgTrial] = useState<IgTrial>('OFF');
   const [format, setFormat] = useState<SocialFormat>('SPOTLIGHT');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
@@ -125,13 +126,13 @@ export function SocialForm({ ready, available }: { ready: boolean; available: Re
 
   async function post() {
     if (!file || !info || blocked) return;
-    if (!window.confirm(`โพสต์ลง ${chosen.map((c) => CHANNEL_LABEL[c]).join(' และ ')} ตอนนี้?\nโพสต์แล้วลบได้จากแอปของแต่ละช่องทางเท่านั้น (Facebook / Instagram / YouTube Studio)${channels.TIKTOK && available.TIKTOK ? '\nTikTok: คลิปเข้า Inbox เป็นร่าง ยังไม่ขึ้นโปรไฟล์จนกว่าจะกดโพสต์ในแอป' : ''}`)) return;
+    if (!window.confirm(`โพสต์ลง ${chosen.map((c) => CHANNEL_LABEL[c]).join(' และ ')} ตอนนี้?\nโพสต์แล้วลบได้จากแอปของแต่ละช่องทางเท่านั้น (Facebook / Instagram / YouTube Studio)${channels.TIKTOK && available.TIKTOK ? '\nTikTok: คลิปเข้า Inbox เป็นร่าง ยังไม่ขึ้นโปรไฟล์จนกว่าจะกดโพสต์ในแอป' : ''}${channels.INSTAGRAM && available.INSTAGRAM && igTrial !== 'OFF' ? '\nInstagram: Trial Reel ผู้ติดตามจะไม่เห็นจนกว่าคลิปจะถูกย้ายขึ้นโปรไฟล์' : ''}`)) return;
     setRunning(true);
     setError(null);
     const start = await call<{ posts: Post[]; putUrl: string }>('/api/admin/social/start', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ title, format, caption, channels: chosen, shareToFeed, coverMs: Math.round((cover?.at ?? 0) * 1000), video: info, ytTitle, privacy }),
+      body: JSON.stringify({ title, format, caption, channels: chosen, shareToFeed, igTrial, coverMs: Math.round((cover?.at ?? 0) * 1000), video: info, ytTitle, privacy }),
     });
     if (!start.ok) {
       setError(start.body.error ?? 'เริ่มโพสต์ไม่สำเร็จ');
@@ -273,11 +274,26 @@ export function SocialForm({ ready, available }: { ready: boolean; available: Re
                 {!available[c] ? <span className="text-xs font-normal text-slate-500">ยังไม่ได้ตั้งค่าบัญชี</span> : null}
                 {c === 'INSTAGRAM' ? (
                   <label className="ml-auto flex items-center gap-1 text-xs font-normal text-slate-600">
-                    <input type="checkbox" checked={shareToFeed} disabled={running || !channels.INSTAGRAM} onChange={(e) => setShareToFeed(e.target.checked)} />
+                    <input type="checkbox" checked={shareToFeed && igTrial === 'OFF'} disabled={running || !channels.INSTAGRAM || igTrial !== 'OFF'} onChange={(e) => setShareToFeed(e.target.checked)} />
                     แสดงในฟีดด้วย
                   </label>
                 ) : null}
               </label>
+              {c === 'INSTAGRAM' && channels[c] && available[c] ? (
+                <div className="mt-2">
+                  <label className="block text-xs text-slate-600">
+                    โหมดโพสต์
+                    <select value={igTrial} disabled={running} onChange={(e) => setIgTrial(e.target.value as IgTrial)} className={input}>
+                      {Object.entries(IG_TRIAL).map(([k, v]) => (
+                        <option key={k} value={k}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {igTrial !== 'OFF' ? (
+                    <p className="mt-1 text-xs text-amber-700">Trial Reel: ขึ้นให้คนที่ยังไม่ติดตามเห็นก่อน ผู้ติดตามจะไม่เห็นในฟีดและไม่ขึ้นหน้าโปรไฟล์ ไม่เหมาะกับคลิปคู่น่าจับตาที่ต้องให้เห็นก่อนเตะ · บัญชีต้องมีสิทธิ์ Trial Reels ในแอปก่อน</p>
+                  ) : null}
+                </div>
+              ) : null}
               {c === 'YOUTUBE_SHORTS' && channels[c] && available[c] ? (
                 <div className="mt-2 grid gap-3 sm:grid-cols-[1fr_auto]">
                   <label className="block text-xs text-slate-600">

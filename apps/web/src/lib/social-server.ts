@@ -3,8 +3,8 @@ import { authClient, currentAdmin, type Admin } from './auth';
 import { channelReady, fbFinish, fbState, fbThumbnail, fbUpload, igCreate, igPublish, igState, socialEnv, type MetaEnv } from './meta';
 import { presign, socialKey, type R2Config } from './r2';
 import {
-  checkCaption, checkVideo, checkYtTitle, isOpen, SOCIAL_CHANNELS, SOCIAL_FORMATS, TIKTOK_PENDING_MAX, YT_PRIVACY,
-  type SocialChannel, type SocialStatus, type VideoInfo, type YtPrivacy,
+  checkCaption, checkVideo, checkYtTitle, IG_TRIAL, isOpen, SOCIAL_CHANNELS, SOCIAL_FORMATS, TIKTOK_PENDING_MAX, YT_PRIVACY,
+  type IgTrial, type SocialChannel, type SocialStatus, type VideoInfo, type YtPrivacy,
 } from './social';
 import { INBOX_NOTE, ttState, ttUpload, type TikTokEnv, type TokenRow, type TokenStore } from './tiktok';
 import { shortUrl, ytSend, ytStart, ytState, type YouTubeEnv } from './youtube';
@@ -34,6 +34,8 @@ interface Upload {
   id?: string;
   coverMs?: number;
   shareToFeed?: boolean;
+  /** Instagram: a trial Reel (non-followers first) and how it moves to the profile */
+  trial?: 'MANUAL' | 'SS_PERFORMANCE';
   cover?: boolean;
   /** YouTube: the public title and the privacy asked for */
   ytTitle?: string;
@@ -94,7 +96,7 @@ export async function startPost(req: Request): Promise<Response> {
   const g = await gate();
   if (g instanceof Response) return g;
   const b = (await req.json().catch(() => null)) as {
-    title?: string; format?: string; caption?: string; channels?: string[]; shareToFeed?: boolean; coverMs?: number; video?: VideoInfo; ytTitle?: string; privacy?: string;
+    title?: string; format?: string; caption?: string; channels?: string[]; shareToFeed?: boolean; igTrial?: string; coverMs?: number; video?: VideoInfo; ytTitle?: string; privacy?: string;
   } | null;
   if (!b || !b.video) return json({ error: 'ข้อมูลไม่ครบ' }, 400);
   const channels = [...new Set(b.channels ?? [])].filter((c): c is SocialChannel => (SOCIAL_CHANNELS as readonly string[]).includes(c));
@@ -103,6 +105,7 @@ export async function startPost(req: Request): Promise<Response> {
   const video: VideoInfo = { name: String(b.video.name ?? ''), bytes: Number(b.video.bytes), seconds: Number(b.video.seconds), width: Number(b.video.width) || 0, height: Number(b.video.height) || 0 };
   const ytTitle = String(b.ytTitle ?? '').trim();
   const privacy = String(b.privacy ?? 'public') as YtPrivacy;
+  const igTrial = String(b.igTrial ?? 'OFF') as IgTrial;
   const errors: string[] = [];
   if (!channels.length) errors.push('เลือกอย่างน้อยหนึ่งช่องทาง');
   if (!(format in SOCIAL_FORMATS)) errors.push('ประเภทคลิปไม่ถูกต้อง');
@@ -114,6 +117,7 @@ export async function startPost(req: Request): Promise<Response> {
     errors.push(...checkYtTitle(ytTitle));
     if (!(privacy in YT_PRIVACY)) errors.push('การมองเห็นบน YouTube ไม่ถูกต้อง');
   }
+  if (channels.includes('INSTAGRAM') && !(igTrial in IG_TRIAL)) errors.push('โหมดโพสต์ Instagram ไม่ถูกต้อง');
   if (channels.includes('TIKTOK')) {
     // TikTok takes at most 5 shares to the inbox in any 24 hours
     const since = new Date(Date.now() - 24 * 3600_000).toISOString();
@@ -128,7 +132,9 @@ export async function startPost(req: Request): Promise<Response> {
   const sb = await authClient();
   const posts: Array<{ id: number; channel: SocialChannel; status: SocialStatus }> = [];
   for (const channel of channels) {
-    const upload: Upload = channel === 'YOUTUBE_SHORTS' ? { key, ytTitle, privacy } : channel === 'TIKTOK' ? { key } : { key, coverMs, shareToFeed: b.shareToFeed !== false };
+    const upload: Upload = channel === 'YOUTUBE_SHORTS' ? { key, ytTitle, privacy } : channel === 'TIKTOK' ? { key } : channel === 'INSTAGRAM' && igTrial !== 'OFF'
+          ? { key, coverMs, shareToFeed: false, trial: igTrial, note: `Trial Reel: ${IG_TRIAL[igTrial]}` }
+          : { key, coverMs, shareToFeed: b.shareToFeed !== false };
     const { data, error } = await sb
       .from('social_contents')
       .insert({ format, channel, caption, title: String(b.title ?? '').trim() || null, status: 'UPLOADING', upload, video_name: video.name, video_bytes: video.bytes, video_seconds: Math.round(video.seconds * 100) / 100, created_by: g.admin.email })
@@ -170,7 +176,7 @@ export async function finishPost(req: Request): Promise<Response> {
             await fbFinish(meta(), videoId, row.caption);
             await update(id, { status: 'PROCESSING' });
           } else if (row.channel === 'INSTAGRAM') {
-            const containerId = await igCreate(meta(), link, row.caption, u.shareToFeed !== false, u.coverMs ?? 0);
+            const containerId = await igCreate(meta(), link, row.caption, u.shareToFeed !== false, u.coverMs ?? 0, u.trial ?? null);
             await update(id, { status: 'PROCESSING', upload: { ...u, id: containerId } });
           } else if (row.channel === 'TIKTOK') {
             const publishId = await ttUpload(tiktok(), tiktokTokens, link, row.video_bytes);
