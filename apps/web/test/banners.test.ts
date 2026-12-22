@@ -10,10 +10,10 @@ describe('chooseBanners', () => {
     expect(out.home_league_1?.map((x) => x.id)).toEqual([2]); // banner 1 is already on top
     expect(out.home_league_2?.map((x) => x.id)).toEqual([3]);
   });
-  it('stacks two on top, highest priority first; the third goes to the next slot that lists it', () => {
-    const out = chooseBanners([b(1, 1, ['home_top', 'home_league_1']), b(2, 9, ['home_top']), b(3, 5, ['home_top'])]);
-    expect(out.home_top?.map((x) => x.id)).toEqual([2, 3]);
-    expect(out.home_league_1?.map((x) => x.id)).toEqual([1]);
+  it('stacks every banner that lists the top slot, highest priority first', () => {
+    const out = chooseBanners([b(1, 1, ['home_top', 'home_league_1']), b(2, 9, ['home_top']), b(3, 5, ['home_top']), b(5, 0, ['home_league_1'])]);
+    expect(out.home_top?.map((x) => x.id)).toEqual([2, 3, 1]);
+    expect(out.home_league_1?.map((x) => x.id)).toEqual([5]); // banner 1 is already on top
   });
   it('leaves a slot empty when nothing is left for it', () => {
     const out = chooseBanners([b(1, 5, ['home_top', 'home_league_1'])]);
