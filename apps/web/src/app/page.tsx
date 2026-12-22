@@ -80,7 +80,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-x-6">
           <section aria-labelledby="day-h" className="min-w-0">
             {/* banner slots (ADR 0024): above the day's matches, then after the 2nd and 5th league groups */}
-            <BannerSlot banner={banners.home_top} slot="home_top" eager className="mt-4" />
+            <BannerSlot banners={banners.home_top} slot="home_top" eager className="mt-4" />
             <BandTitle
               id="day-h"
               title={liveView ? 'กำลังแข่งขัน' : onToday ? 'แมตช์วันนี้' : date! < today ? 'ผลการแข่งขัน' : 'โปรแกรมแข่ง'}
@@ -95,7 +95,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                 watch={watch}
                 afterGroup={(i, total) => {
                   const slot = slotAfterLeague(i, total);
-                  return slot ? <BannerSlot banner={banners[slot]} slot={slot} /> : null;
+                  return slot ? <BannerSlot banners={banners[slot]} slot={slot} /> : null;
                 }}
               />
             ) : (

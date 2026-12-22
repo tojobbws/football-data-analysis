@@ -5,8 +5,20 @@ import { BANNER_IMAGES, WIDE_MIN_SCREEN, type Banner, type BannerSlot as Slot } 
  * The link goes through /go/<id>, which counts the click and redirects. Nothing renders when the slot is empty.
  * The data-banner-* attributes let Analytics send the click to GA as banner_click (only after the reader consents).
  */
-export function BannerSlot({ banner, slot, eager = false, className = '' }: { banner?: Banner; slot: Slot; eager?: boolean; className?: string }) {
-  if (!banner) return null;
+/** A slot's banners stacked (the top slot shows up to two); the first may load eagerly, the rest lazily. */
+export function BannerSlot({ banners, slot, eager = false, className = '' }: { banners?: Banner[]; slot: Slot; eager?: boolean; className?: string }) {
+  if (!banners?.length) return null;
+  if (banners.length === 1) return <OneBanner banner={banners[0]!} slot={slot} eager={eager} className={className} />;
+  return (
+    <div className={`space-y-2 ${className}`}>
+      {banners.map((b, i) => (
+        <OneBanner key={b.id} banner={b} slot={slot} eager={eager && i === 0} />
+      ))}
+    </div>
+  );
+}
+
+function OneBanner({ banner, slot, eager = false, className = '' }: { banner: Banner; slot: Slot; eager?: boolean; className?: string }) {
   const { wide, phone } = BANNER_IMAGES;
   return (
     <aside aria-label="โฆษณา" className={className}>

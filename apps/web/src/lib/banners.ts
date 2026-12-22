@@ -7,10 +7,13 @@ export const BANNER_SLOTS = ['home_top', 'home_league_1', 'home_league_2'] as co
 export type BannerSlot = (typeof BANNER_SLOTS)[number];
 
 export const SLOT_LABEL: Record<BannerSlot, string> = {
-  home_top: 'บนสุด (ก่อนแมตช์วันนี้)',
+  home_top: 'บนสุด (ก่อนแมตช์วันนี้ สูงสุด 2 ป้าย)',
   home_league_1: 'ระหว่างลีก 1 (หลังลีกที่ 2)',
   home_league_2: 'ระหว่างลีก 2 (หลังลีกที่ 5)',
 };
+
+/** How many banners a slot shows, stacked (owner, 2026-12-22: the top slot takes two). */
+export const SLOT_CAPACITY: Record<BannerSlot, number> = { home_top: 2, home_league_1: 1, home_league_2: 1 };
 
 /** The league groups of the scoreboard that a between-league slot follows (1-based). */
 export const LEAGUE_SLOT_AFTER: Record<Exclude<BannerSlot, 'home_top'>, number> = { home_league_1: 2, home_league_2: 5 };
@@ -38,21 +41,22 @@ export interface Banner {
   priority: number;
 }
 
-export type SlotBanners = Partial<Record<BannerSlot, Banner>>;
+export type SlotBanners = Partial<Record<BannerSlot, Banner[]>>;
 
 /**
- * Which banner each slot shows: the highest priority (then the newest) among those listing it, and never the same
- * banner twice on a page — a lower slot falls to its next banner. `banners` are the ones that may show now.
+ * Which banners each slot shows: up to SLOT_CAPACITY of the highest priority (then the newest) among those listing
+ * it, in that order, and never the same banner twice on a page — a lower slot falls to its next banner.
+ * `banners` are the ones that may show now.
  */
 export function chooseBanners(banners: Banner[]): SlotBanners {
   const ranked = [...banners].sort((a, b) => b.priority - a.priority || b.id - a.id);
   const used = new Set<number>();
   const out: SlotBanners = {};
   for (const slot of BANNER_SLOTS) {
-    const b = ranked.find((x) => x.slots.includes(slot) && !used.has(x.id));
-    if (b) {
-      out[slot] = b;
-      used.add(b.id);
+    const picked = ranked.filter((x) => x.slots.includes(slot) && !used.has(x.id)).slice(0, SLOT_CAPACITY[slot]);
+    if (picked.length) {
+      out[slot] = picked;
+      for (const b of picked) used.add(b.id);
     }
   }
   return out;

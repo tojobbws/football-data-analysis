@@ -6,16 +6,21 @@ const b = (id: number, priority: number, slots: Banner['slots']): Banner => ({ i
 describe('chooseBanners', () => {
   it('takes the highest priority per slot and never shows one banner twice', () => {
     const out = chooseBanners([b(1, 5, ['home_top', 'home_league_1']), b(2, 1, ['home_league_1']), b(3, 9, ['home_league_2'])]);
-    expect(out.home_top?.id).toBe(1);
-    expect(out.home_league_1?.id).toBe(2); // banner 1 is already on top
-    expect(out.home_league_2?.id).toBe(3);
+    expect(out.home_top?.map((x) => x.id)).toEqual([1]);
+    expect(out.home_league_1?.map((x) => x.id)).toEqual([2]); // banner 1 is already on top
+    expect(out.home_league_2?.map((x) => x.id)).toEqual([3]);
+  });
+  it('stacks two on top, highest priority first; the third goes to the next slot that lists it', () => {
+    const out = chooseBanners([b(1, 1, ['home_top', 'home_league_1']), b(2, 9, ['home_top']), b(3, 5, ['home_top'])]);
+    expect(out.home_top?.map((x) => x.id)).toEqual([2, 3]);
+    expect(out.home_league_1?.map((x) => x.id)).toEqual([1]);
   });
   it('leaves a slot empty when nothing is left for it', () => {
     const out = chooseBanners([b(1, 5, ['home_top', 'home_league_1'])]);
     expect(out.home_league_1).toBeUndefined();
   });
   it('breaks a priority tie by the newest banner', () => {
-    expect(chooseBanners([b(1, 0, ['home_top']), b(4, 0, ['home_top'])]).home_top?.id).toBe(4);
+    expect(chooseBanners([b(1, 0, ['home_top']), b(4, 0, ['home_top'])]).home_top?.map((x) => x.id)).toEqual([4, 1]);
   });
 });
 
