@@ -22,6 +22,6 @@
     "R2_BANNERS_PUBLIC_URL": "https://img.khemthitfootball.com",
     // Google Analytics 4 (G-XXXXXXXXXX); empty = off, no consent banner. Consent Mode v2, cookies after ยอมรับ only
     "GA_MEASUREMENT_ID": "G-K29VVMS1F4",
-    "WEB_LEAGUES": "39,140,135,78,61,296,5,2,3,848,1129,40,88,94,144,203,179,119,218,207,103,113,292,98,253,262,128,307,188,71,48,143,536,36,7,45,137,81,66"
+    "WEB_LEAGUES": "39,140,135,78,61,296,5,2,3,848,1129,40,88,94,144,203,179,119,218,207,103,113,292,98,253,262,128,307,188,71,48,143,536,36,7,45,137,81,66,233"
   }
 }

@@ -44,6 +44,8 @@ export const KNOWN_LEAGUES = {
   137: { name: 'Coppa Italia', country: 'Italy' },
   81: { name: 'DFB Pokal', country: 'Germany' },
   66: { name: 'Coupe de France', country: 'France' },
+  // added 2026-12-22: Egyptian Premier League (ADR 0035): tracked, picks, featured-eligible (no injuries in the API)
+  233: { name: 'Premier League', country: 'Egypt' },
   // added 2026-11-09: national-team competitions outside Europe (fixtures, results, live; no featured picks)
   536: { name: 'CONCACAF Nations League', country: 'World' },
   36: { name: 'Africa Cup of Nations - Qualification', country: 'World' },
