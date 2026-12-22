@@ -4,7 +4,7 @@ import { BandEmpty, BandTitle, DateStrip, ScoreboardBand, ScoreboardList } from 
 import { finishedWatch } from '@/components/featured-picks';
 import { byLeagueThenKickoff } from '@/lib/popularity';
 import { featuredRanks, liveMatches, matchesOnFootballDay, popularityRegistry } from '@/lib/queries';
-import { addDaysStr, dayTH, footballDate, footballDayRange, isValidDate } from '@/lib/time';
+import { addDaysStr, dayTH, footballDayRange, isValidDate, thaiDate } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -16,7 +16,9 @@ export const metadata: Metadata = {
 /** Results and fixtures by day — the dark scoreboard on its own page. */
 export default async function MatchesPage({ searchParams }: { searchParams: Promise<{ date?: string; live?: string }> }) {
   const q = await searchParams;
-  const today = footballDate();
+  // the calendar day (owner, 2026-12-22): at 09:52 on the 22nd the page opens on the 22nd, not on last night's
+  // football day; each tab still lists 10:00 → 10:00 plus its own 00:00-10:00 kick-offs (withPreDawn)
+  const today = thaiDate();
   const liveView = q.live === '1';
   const date = liveView ? null : isValidDate(q.date) ? q.date : today;
   const [shown, live, ranks, prevRanks, registry] = await Promise.all([

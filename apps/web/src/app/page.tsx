@@ -15,7 +15,7 @@ import { isLive as liveNow } from '@/lib/live';
 import { byLeagueThenKickoff } from '@/lib/popularity';
 import { featuredRanks, latestArticles, leagueWidgets, liveMatches, matchesOnFootballDay, popularityRegistry, previewCards, type MatchRow } from '@/lib/queries';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE } from '@/lib/site';
-import { addDaysStr, dayTH, footballDate, footballDayRange, isValidDate } from '@/lib/time';
+import { addDaysStr, dayTH, footballDayRange, isValidDate, thaiDate } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -35,7 +35,9 @@ const phase = (m: MatchRow) => (isLive(m) ? 0 : FINISHED.includes(m.status_short
  */
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ date?: string; live?: string }> }) {
   const q = await searchParams;
-  const today = footballDate();
+  // the calendar day (owner, 2026-12-22): at 09:52 on the 22nd the page opens on the 22nd, not on last night's
+  // football day; each tab still lists 10:00 → 10:00 plus its own 00:00-10:00 kick-offs (withPreDawn)
+  const today = thaiDate();
   const liveView = q.live === '1';
   const date = liveView ? null : isValidDate(q.date) ? q.date : today;
   const onToday = date === today;
